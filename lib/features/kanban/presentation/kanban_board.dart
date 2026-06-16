@@ -1193,6 +1193,14 @@ class _TaskDetailsSheetState extends ConsumerState<_TaskDetailsSheet> {
                                   label: TaskPriority.label(task.priority),
                                   color: _priorityColor(task.priority),
                                 ),
+                                ...task.tags.map(
+                                  (tag) => _TaskDetailChip(
+                                    icon: Icons.sell_outlined,
+                                    label: tag,
+                                    color:
+                                        Theme.of(context).colorScheme.tertiary,
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 10),
@@ -1972,6 +1980,23 @@ class _TaskCardContent extends StatelessWidget {
               ),
             ),
           ],
+          if (task.tags.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children:
+                  task.tags
+                      .map(
+                        (tag) => _TaskBadge(
+                          label: tag,
+                          color: Theme.of(context).colorScheme.tertiary,
+                          icon: Icons.sell_outlined,
+                        ),
+                      )
+                      .toList(),
+            ),
+          ],
           if (dueAt != null || task.attachmentUrls.isNotEmpty) ...[
             const SizedBox(height: 10),
             Wrap(
@@ -2036,6 +2061,7 @@ class _TaskCardSignature {
     required this.assigneeId,
     required this.dueAt,
     required this.attachmentUrls,
+    required this.tags,
     required this.canDrag,
   });
 
@@ -2054,6 +2080,7 @@ class _TaskCardSignature {
       assigneeId: task.assigneeId,
       dueAt: task.dueAt,
       attachmentUrls: Object.hashAll(task.attachmentUrls),
+      tags: Object.hashAll(task.tags),
       canDrag: canDrag,
     );
   }
@@ -2067,6 +2094,7 @@ class _TaskCardSignature {
   final String? assigneeId;
   final DateTime? dueAt;
   final int attachmentUrls;
+  final int tags;
   final bool canDrag;
 
   @override
@@ -2081,6 +2109,7 @@ class _TaskCardSignature {
         other.assigneeId == assigneeId &&
         other.dueAt == dueAt &&
         other.attachmentUrls == attachmentUrls &&
+        other.tags == tags &&
         other.canDrag == canDrag;
   }
 
@@ -2096,6 +2125,7 @@ class _TaskCardSignature {
       assigneeId,
       dueAt,
       attachmentUrls,
+      tags,
       canDrag,
     );
   }

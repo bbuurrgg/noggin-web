@@ -31,6 +31,7 @@ abstract interface class KanbanRepository {
     String priority = TaskPriority.defaultValue,
     String? assigneeId,
     DateTime? dueAt,
+    List<String> tags = const [],
   });
 
   Future<void> moveTask({
@@ -53,6 +54,7 @@ abstract interface class KanbanRepository {
     DateTime? dueAt,
     bool clearDueAt = false,
     List<String>? attachmentUrls,
+    List<String>? tags,
   });
 
   Future<String> uploadTaskAttachment({

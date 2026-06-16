@@ -277,6 +277,7 @@ class SupabaseKanbanRepository implements KanbanRepository {
     String priority = TaskPriority.defaultValue,
     String? assigneeId,
     DateTime? dueAt,
+    List<String> tags = const [],
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
     final taskId = const Uuid().v4();
@@ -288,6 +289,7 @@ class SupabaseKanbanRepository implements KanbanRepository {
           description == null || description.isEmpty ? null : description,
       'status': status,
       'priority': TaskPriority.normalize(priority),
+      'task_tags': TaskTags.normalize(tags),
       if (assigneeId != null && assigneeId.isNotEmpty)
         'assignee_id': assigneeId,
       if (dueAt != null) 'due_at': dueAt.toUtc().toIso8601String(),
@@ -358,6 +360,7 @@ class SupabaseKanbanRepository implements KanbanRepository {
     DateTime? dueAt,
     bool clearDueAt = false,
     List<String>? attachmentUrls,
+    List<String>? tags,
   }) {
     return _client
         .from('tasks')
@@ -372,6 +375,7 @@ class SupabaseKanbanRepository implements KanbanRepository {
           if (dueAt != null || clearDueAt)
             'due_at': dueAt?.toUtc().toIso8601String(),
           if (attachmentUrls != null) 'attachment_urls': attachmentUrls,
+          if (tags != null) 'task_tags': TaskTags.normalize(tags),
           'updated_by': _userId,
         })
         .eq('id', taskId);
@@ -879,10 +883,15 @@ class SupabaseKanbanRepository implements KanbanRepository {
               ? null
               : DateTime.parse(row['due_at'] as String),
       attachmentUrls: _attachmentUrls(row['attachment_urls']),
+      tags: _stringList(row['task_tags']),
     );
   }
 
   List<String> _attachmentUrls(Object? value) {
+    return _stringList(value);
+  }
+
+  List<String> _stringList(Object? value) {
     if (value is List) {
       return value.whereType<String>().toList();
     }

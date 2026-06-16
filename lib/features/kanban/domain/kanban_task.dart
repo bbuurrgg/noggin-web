@@ -48,6 +48,32 @@ class TaskPriority {
   }
 }
 
+class TaskTags {
+  const TaskTags._();
+
+  static List<String> normalize(Iterable<String> values) {
+    final seen = <String>{};
+    final tags = <String>[];
+    for (final value in values) {
+      final tag = value
+          .trim()
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
+          .replaceAll(RegExp(r'-+'), '-')
+          .replaceAll(RegExp(r'^-|-$'), '');
+      if (tag.isEmpty || !seen.add(tag)) {
+        continue;
+      }
+      tags.add(tag);
+    }
+    return tags;
+  }
+
+  static List<String> parse(String value) {
+    return normalize(value.split(RegExp(r'[,\s]+')));
+  }
+}
+
 class KanbanTask {
   const KanbanTask({
     required this.id,
@@ -64,6 +90,7 @@ class KanbanTask {
     this.updatedBy,
     this.dueAt,
     this.attachmentUrls = const [],
+    this.tags = const [],
   });
 
   final String id;
@@ -80,6 +107,7 @@ class KanbanTask {
   final String? updatedBy;
   final DateTime? dueAt;
   final List<String> attachmentUrls;
+  final List<String> tags;
 }
 
 class KanbanBoard {

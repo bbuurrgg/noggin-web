@@ -37,6 +37,7 @@ class TaskEditorSheet extends ConsumerStatefulWidget {
 class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
+  late final TextEditingController _tagsController;
   final _commentController = TextEditingController();
   final _aiController = TextEditingController();
   late String _status;
@@ -62,6 +63,9 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
     _titleController = TextEditingController(text: task?.title ?? '');
     _descriptionController = TextEditingController(
       text: task?.description ?? '',
+    );
+    _tagsController = TextEditingController(
+      text: (task?.tags ?? []).join(', '),
     );
     _status = task == null ? widget.initialStatus : task.status;
     _priority = TaskPriority.normalize(task?.priority);
@@ -90,6 +94,7 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
   void dispose() {
     _titleController.dispose();
     _descriptionController.dispose();
+    _tagsController.dispose();
     _commentController.dispose();
     _aiController.dispose();
     _speechToText.stop();
@@ -123,7 +128,18 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
         dueAt: _dueAt,
         clearDueAt: _dueAt == null,
         attachmentUrls: _attachmentUrls,
+        tags: TaskTags.parse(_tagsController.text),
       );
+
+      // Post any pending comment before closing.
+      final pendingComment = _commentController.text.trim();
+      if (pendingComment.isNotEmpty) {
+        await repository.addTaskComment(
+          boardId: widget.boardId,
+          taskId: widget.task!.id,
+          body: pendingComment,
+        );
+      }
     } else {
       await repository.createTask(
         boardId: widget.boardId,
@@ -133,6 +149,7 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
         priority: _priority,
         assigneeId: _assigneeId,
         dueAt: _dueAt,
+        tags: TaskTags.parse(_tagsController.text),
       );
     }
     invalidateBoardTaskSideEffects(ref, widget.boardId);
@@ -366,6 +383,7 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
               updatedBy: task.updatedBy,
               dueAt: _dueAt,
               attachmentUrls: _attachmentUrls,
+              tags: TaskTags.parse(_tagsController.text),
             ),
             stages: stages.map((stage) => stage.name).toList(),
           );
@@ -452,8 +470,10 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
 
     setState(() => _isListening = true);
     await _speechToText.listen(
-      listenFor: const Duration(minutes: 1),
-      pauseFor: const Duration(seconds: 4),
+      listenOptions: SpeechListenOptions(
+        listenFor: const Duration(minutes: 1),
+        pauseFor: const Duration(seconds: 4),
+      ),
       onResult: (result) {
         if (!result.finalResult) {
           _aiController.text = result.recognizedWords;
@@ -553,6 +573,18 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
     }
     await ref.read(kanbanRepositoryProvider).deleteTaskComment(comment.id);
     ref.invalidate(taskCommentsProvider(comment.taskId));
+  }
+
+  void _setTagEnabled(String tag, bool enabled) {
+    final tags = TaskTags.parse(_tagsController.text).toSet();
+    if (enabled) {
+      tags.add(tag);
+    } else {
+      tags.remove(tag);
+    }
+    setState(() {
+      _tagsController.text = tags.join(', ');
+    });
   }
 
   @override
@@ -657,6 +689,42 @@ class _TaskEditorSheetState extends ConsumerState<TaskEditorSheet> {
                         borderSide: BorderSide.none,
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _tagsController,
+                    readOnly: !_canModify,
+                    textInputAction: TextInputAction.done,
+                    decoration: InputDecoration(
+                      labelText: 'Tags',
+                      hintText: 'bug, frontend, blocked',
+                      prefixIcon: const Icon(Icons.sell_outlined),
+                      filled: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children:
+                        ['bug', 'feature', 'blocked', 'docs'].map((tag) {
+                          final selected = TaskTags.parse(
+                            _tagsController.text,
+                          ).contains(tag);
+                          return FilterChip(
+                            label: Text(tag),
+                            avatar: const Icon(Icons.sell_outlined, size: 16),
+                            selected: selected,
+                            onSelected:
+                                _canModify
+                                    ? (value) => _setTagEnabled(tag, value)
+                                    : null,
+                          );
+                        }).toList(),
                   ),
                 ],
               ),

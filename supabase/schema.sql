@@ -198,6 +198,7 @@ create table if not exists public.tasks (
   status text not null,
   priority text not null default 'medium'
     check (priority in ('low', 'medium', 'high', 'urgent')),
+  task_tags text[] not null default '{}',
   sort_order integer not null default 0,
   due_at timestamptz,
   attachment_urls text[] not null default '{}',
@@ -286,6 +287,29 @@ create table if not exists public.drive_file_links (
   check (num_nonnulls(task_id, message_id) = 1)
 );
 
+create table if not exists public.board_canvas_items (
+  id uuid primary key default gen_random_uuid(),
+  board_id uuid not null references public.boards(id) on delete cascade,
+  created_by uuid references auth.users(id) on delete set null,
+  updated_by uuid references auth.users(id) on delete set null,
+  item_type text not null
+    check (item_type in ('note', 'text', 'drawing')),
+  content text not null default '',
+  x double precision not null default 0,
+  y double precision not null default 0,
+  width double precision not null default 240,
+  height double precision not null default 160,
+  z_index integer not null default 0,
+  style jsonb not null default '{}'::jsonb,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.board_canvas_items drop constraint if exists board_canvas_items_item_type_check;
+alter table public.board_canvas_items add constraint board_canvas_items_item_type_check
+  check (item_type in ('note', 'text', 'drawing'));
+
 alter table public.tasks drop constraint if exists tasks_status_check;
 alter table public.boards drop constraint if exists boards_board_type_check;
 alter table public.boards add column if not exists board_type text not null default 'project';
@@ -296,12 +320,15 @@ alter table public.tasks drop constraint if exists tasks_priority_check;
 alter table public.tasks add column if not exists priority text not null default 'medium';
 alter table public.tasks add constraint tasks_priority_check
   check (priority in ('low', 'medium', 'high', 'urgent'));
+alter table public.tasks add column if not exists task_tags text[] not null default '{}';
 alter table public.tasks add column if not exists assignee_id uuid references auth.users(id) on delete set null;
 alter table public.tasks add column if not exists created_by uuid references auth.users(id) on delete set null;
 alter table public.tasks add column if not exists updated_by uuid references auth.users(id) on delete set null;
 alter table public.tasks add column if not exists due_at timestamptz;
 alter table public.tasks add column if not exists attachment_urls text[] not null default '{}';
 alter table public.board_messages add column if not exists reply_to_message_id uuid references public.board_messages(id) on delete set null;
+alter table public.board_canvas_items add column if not exists created_by uuid references auth.users(id) on delete set null;
+alter table public.board_canvas_items add column if not exists updated_by uuid references auth.users(id) on delete set null;
 
 insert into storage.buckets (id, name, public)
 values ('task-attachments', 'task-attachments', true)
@@ -319,6 +346,7 @@ alter table public.board_message_reactions replica identity full;
 alter table public.board_activity replica identity full;
 alter table public.notifications replica identity full;
 alter table public.drive_file_links replica identity full;
+alter table public.board_canvas_items replica identity full;
 
 do $$
 begin
@@ -416,6 +444,14 @@ exception
 end;
 $$;
 
+do $$
+begin
+  alter publication supabase_realtime add table public.board_canvas_items;
+exception
+  when duplicate_object or undefined_object then null;
+end;
+$$;
+
 create index if not exists boards_owner_id_idx on public.boards(owner_id);
 create unique index if not exists user_profiles_username_unique_idx
   on public.user_profiles(lower(username));
@@ -427,6 +463,7 @@ create unique index if not exists stages_board_id_name_unique_idx
 create index if not exists tasks_board_id_idx on public.tasks(board_id);
 create index if not exists tasks_assignee_id_idx on public.tasks(assignee_id);
 create index if not exists tasks_due_at_idx on public.tasks(due_at);
+create index if not exists tasks_task_tags_idx on public.tasks using gin(task_tags);
 create index if not exists task_comments_task_id_idx on public.task_comments(task_id);
 create index if not exists task_comments_board_id_idx on public.task_comments(board_id);
 create index if not exists board_messages_board_id_idx on public.board_messages(board_id, created_at desc);
@@ -450,6 +487,8 @@ create unique index if not exists drive_file_links_task_file_unique_idx
 create unique index if not exists drive_file_links_message_file_unique_idx
   on public.drive_file_links(message_id, file_id)
   where message_id is not null;
+create index if not exists board_canvas_items_board_id_idx
+  on public.board_canvas_items(board_id, z_index, updated_at desc);
 
 create or replace function public.set_updated_at()
 returns trigger
@@ -491,6 +530,11 @@ create trigger drive_file_links_set_updated_at
 before update on public.drive_file_links
 for each row execute function public.set_updated_at();
 
+drop trigger if exists board_canvas_items_set_updated_at on public.board_canvas_items;
+create trigger board_canvas_items_set_updated_at
+before update on public.board_canvas_items
+for each row execute function public.set_updated_at();
+
 create or replace function public.set_task_audit_fields()
 returns trigger
 language plpgsql
@@ -513,6 +557,29 @@ drop trigger if exists tasks_set_audit_fields on public.tasks;
 create trigger tasks_set_audit_fields
 before insert or update on public.tasks
 for each row execute function public.set_task_audit_fields();
+
+create or replace function public.set_canvas_item_audit_fields()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_by = coalesce(new.created_by, auth.uid());
+    new.updated_by = coalesce(new.updated_by, auth.uid());
+  elsif tg_op = 'UPDATE' then
+    new.created_by = old.created_by;
+    new.updated_by = auth.uid();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists board_canvas_items_set_audit_fields on public.board_canvas_items;
+create trigger board_canvas_items_set_audit_fields
+before insert or update on public.board_canvas_items
+for each row execute function public.set_canvas_item_audit_fields();
 
 create or replace function public.log_task_activity()
 returns trigger
@@ -1044,7 +1111,8 @@ create publication powersync for table
   public.board_messages,
   public.board_message_reactions,
   public.board_activity,
-  public.drive_file_links;
+  public.drive_file_links,
+  public.board_canvas_items;
 
 create or replace function public.can_access_board(target_board_id uuid)
 returns boolean
@@ -1391,6 +1459,9 @@ begin
   delete from public.board_messages
   where board_id = target_board_id;
 
+  delete from public.board_canvas_items
+  where board_id = target_board_id;
+
   delete from public.board_invites
   where board_id = target_board_id;
 
@@ -1548,6 +1619,7 @@ alter table public.board_message_reactions enable row level security;
 alter table public.board_activity enable row level security;
 alter table public.notifications enable row level security;
 alter table public.drive_file_links enable row level security;
+alter table public.board_canvas_items enable row level security;
 
 drop policy if exists "Task attachments are visible for accessible boards" on storage.objects;
 create policy "Task attachments are visible for accessible boards"
@@ -1834,3 +1906,56 @@ drop policy if exists "Drive link creators and editors can delete drive links" o
 create policy "Drive link creators and editors can delete drive links"
   on public.drive_file_links for delete
   using (created_by = auth.uid() or public.can_edit_board(board_id));
+
+drop policy if exists "Canvas items are visible inside accessible boards" on public.board_canvas_items;
+create policy "Canvas items are visible inside accessible boards"
+  on public.board_canvas_items for select
+  using (public.can_access_board(board_id));
+
+drop policy if exists "Editors can create canvas items on project boards" on public.board_canvas_items;
+create policy "Editors can create canvas items on project boards"
+  on public.board_canvas_items for insert
+  with check (
+    public.can_edit_board(board_id)
+    and exists (
+      select 1
+      from public.boards
+      where boards.id = board_canvas_items.board_id
+        and boards.board_type = 'project'
+    )
+  );
+
+drop policy if exists "Editors can update canvas items on project boards" on public.board_canvas_items;
+create policy "Editors can update canvas items on project boards"
+  on public.board_canvas_items for update
+  using (
+    public.can_edit_board(board_id)
+    and exists (
+      select 1
+      from public.boards
+      where boards.id = board_canvas_items.board_id
+        and boards.board_type = 'project'
+    )
+  )
+  with check (
+    public.can_edit_board(board_id)
+    and exists (
+      select 1
+      from public.boards
+      where boards.id = board_canvas_items.board_id
+        and boards.board_type = 'project'
+    )
+  );
+
+drop policy if exists "Editors can delete canvas items on project boards" on public.board_canvas_items;
+create policy "Editors can delete canvas items on project boards"
+  on public.board_canvas_items for delete
+  using (
+    public.can_edit_board(board_id)
+    and exists (
+      select 1
+      from public.boards
+      where boards.id = board_canvas_items.board_id
+        and boards.board_type = 'project'
+    )
+  );

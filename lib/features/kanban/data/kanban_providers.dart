@@ -451,6 +451,7 @@ class _TaskSignature {
     required this.assigneeId,
     required this.dueAt,
     required this.attachmentUrls,
+    required this.tags,
   });
 
   factory _TaskSignature.fromTask(KanbanTask task) {
@@ -465,6 +466,7 @@ class _TaskSignature {
       assigneeId: task.assigneeId,
       dueAt: task.dueAt,
       attachmentUrls: Object.hashAll(task.attachmentUrls),
+      tags: Object.hashAll(task.tags),
     );
   }
 
@@ -478,6 +480,7 @@ class _TaskSignature {
   final String? assigneeId;
   final DateTime? dueAt;
   final int attachmentUrls;
+  final int tags;
 
   @override
   bool operator ==(Object other) {
@@ -491,7 +494,8 @@ class _TaskSignature {
         other.updatedAt == updatedAt &&
         other.assigneeId == assigneeId &&
         other.dueAt == dueAt &&
-        other.attachmentUrls == attachmentUrls;
+        other.attachmentUrls == attachmentUrls &&
+        other.tags == tags;
   }
 
   @override
@@ -507,6 +511,7 @@ class _TaskSignature {
       assigneeId,
       dueAt,
       attachmentUrls,
+      tags,
     );
   }
 }
@@ -522,6 +527,7 @@ class _TaskCardSignature {
     required this.assigneeId,
     required this.dueAt,
     required this.attachmentUrls,
+    required this.tags,
   });
 
   factory _TaskCardSignature.fromTask(KanbanTask task) {
@@ -539,6 +545,7 @@ class _TaskCardSignature {
       assigneeId: task.assigneeId,
       dueAt: task.dueAt,
       attachmentUrls: Object.hashAll(task.attachmentUrls),
+      tags: Object.hashAll(task.tags),
     );
   }
 
@@ -551,6 +558,7 @@ class _TaskCardSignature {
   final String? assigneeId;
   final DateTime? dueAt;
   final int attachmentUrls;
+  final int tags;
 
   @override
   bool operator ==(Object other) {
@@ -563,7 +571,8 @@ class _TaskCardSignature {
         other.updatedDay == updatedDay &&
         other.assigneeId == assigneeId &&
         other.dueAt == dueAt &&
-        other.attachmentUrls == attachmentUrls;
+        other.attachmentUrls == attachmentUrls &&
+        other.tags == tags;
   }
 
   @override
@@ -578,6 +587,7 @@ class _TaskCardSignature {
       assigneeId,
       dueAt,
       attachmentUrls,
+      tags,
     );
   }
 }

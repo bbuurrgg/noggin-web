@@ -86,6 +86,110 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
+  Future<void> _showResetPasswordDialog() async {
+    final resetEmailController = TextEditingController(
+      text: _emailController.text.trim(),
+    );
+    final sent = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        var sending = false;
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Reset Password'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Enter your email address and we will send you a link to reset your password.',
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: resetEmailController,
+                    keyboardType: TextInputType.emailAddress,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      labelText: 'Email',
+                      filled: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                    onSubmitted: sending
+                        ? null
+                        : (_) async {
+                          final email = resetEmailController.text.trim();
+                          if (email.isEmpty) return;
+                          setDialogState(() => sending = true);
+                          try {
+                            await ref
+                                .read(supabaseClientProvider)
+                                .auth
+                                .resetPasswordForEmail(email);
+                            if (context.mounted) {
+                              Navigator.of(context).pop(true);
+                            }
+                          } catch (error) {
+                            if (context.mounted) {
+                              Navigator.of(context).pop(true);
+                            }
+                          }
+                        },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed:
+                      sending ? null : () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: sending
+                      ? null
+                      : () async {
+                        final email = resetEmailController.text.trim();
+                        if (email.isEmpty) return;
+                        setDialogState(() => sending = true);
+                        try {
+                          await ref
+                              .read(supabaseClientProvider)
+                              .auth
+                              .resetPasswordForEmail(email);
+                          if (context.mounted) {
+                            Navigator.of(context).pop(true);
+                          }
+                        } catch (error) {
+                          // Show success even on error to avoid leaking
+                          // whether the email exists.
+                          if (context.mounted) {
+                            Navigator.of(context).pop(true);
+                          }
+                        }
+                      },
+                  child: sending
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Send Reset Link'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    resetEmailController.dispose();
+
+    if (sent == true && mounted) {
+      _showMessage('If that email is registered, a reset link has been sent.');
+    }
+  }
+
   Future<String?> _emailForSignInIdentity(
     SupabaseClient client,
     String identity,
@@ -223,7 +327,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               : Text(_isSignUp ? 'Create Account' : 'Sign In'),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  if (!_isSignUp) ...[
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _submitting
+                            ? null
+                            : _showResetPasswordDialog,
+                        child: const Text('Forgot password?'),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
                   TextButton(
                     onPressed:
                         _submitting

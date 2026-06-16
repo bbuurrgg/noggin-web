@@ -104,8 +104,10 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
 
       setState(() => _listening = true);
       await _speech.listen(
-        listenFor: const Duration(minutes: 1),
-        pauseFor: const Duration(seconds: 4),
+        listenOptions: SpeechListenOptions(
+          listenFor: const Duration(minutes: 1),
+          pauseFor: const Duration(seconds: 4),
+        ),
         onResult: (result) {
           if (!mounted) {
             return;

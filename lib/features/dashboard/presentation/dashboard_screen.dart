@@ -8,6 +8,7 @@ import '../../../core/utils/avatar_image_cache.dart';
 import '../../../core/utils/friendly_error_message.dart';
 import '../../ai_control/presentation/ai_command_sheet.dart';
 import '../../auth/data/auth_providers.dart';
+import '../../canvas/presentation/project_canvas_view.dart';
 import '../../drive_links/data/drive_link_providers.dart';
 import '../../drive_links/data/google_drive_url_parser.dart';
 import '../../drive_links/presentation/drive_link_preview_block.dart';
@@ -19,6 +20,8 @@ import '../../kanban/presentation/task_editor_sheet.dart';
 import '../../settings/presentation/settings_screen.dart';
 
 enum _DashboardView { home, board }
+
+enum _ProjectWorkspaceView { tasks, canvas }
 
 const bool _showDueSoonDashboardMetric = false;
 
@@ -37,6 +40,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
   bool _resumeRefreshInFlight = false;
   DateTime? _lastResumeRefreshAt;
   _DashboardView _view = _DashboardView.home;
+  _ProjectWorkspaceView _projectView = _ProjectWorkspaceView.tasks;
 
   @override
   void initState() {
@@ -267,16 +271,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             );
           }
 
+          final isProjectBoard =
+              !isDashboardBoard && (currentBoard?.isProject ?? true);
           final board = CustomScrollView(
             slivers: [
               // Hiding the stats overview cards for now as requested
               // SliverToBoxAdapter(child: _BentoOverview()),
               SliverFillRemaining(
                 hasScrollBody: true,
-                child: KanbanBoardView(
-                  boardId: selectedBoardId,
-                  canEdit: canEditSelectedBoard,
-                ),
+                child:
+                    isProjectBoard &&
+                            _projectView == _ProjectWorkspaceView.canvas
+                        ? ProjectCanvasView(
+                          boardId: selectedBoardId,
+                          canEdit: canEditSelectedBoard,
+                        )
+                        : KanbanBoardView(
+                          boardId: selectedBoardId,
+                          canEdit: canEditSelectedBoard,
+                        ),
               ),
             ],
           );
@@ -334,6 +347,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                       child: _DashboardViewSwitcher(
                         view: effectiveView,
                         onChanged: (view) => setState(() => _view = view),
+                      ),
+                    ),
+                  ),
+                if (isProjectBoard)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _ProjectViewSwitcher(
+                        view: _projectView,
+                        onChanged:
+                            (view) => setState(() => _projectView = view),
                       ),
                     ),
                   ),
@@ -2246,6 +2271,37 @@ class _DashboardViewSwitcher extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ProjectViewSwitcher extends StatelessWidget {
+  const _ProjectViewSwitcher({required this.view, required this.onChanged});
+
+  final _ProjectWorkspaceView view;
+  final ValueChanged<_ProjectWorkspaceView> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SegmentedButton<_ProjectWorkspaceView>(
+      style: const ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      segments: const [
+        ButtonSegment(
+          value: _ProjectWorkspaceView.tasks,
+          icon: Icon(Icons.view_kanban_rounded),
+          label: Text('Tasks'),
+        ),
+        ButtonSegment(
+          value: _ProjectWorkspaceView.canvas,
+          icon: Icon(Icons.draw_rounded),
+          label: Text('Canvas'),
+        ),
+      ],
+      selected: {view},
+      onSelectionChanged: (selection) => onChanged(selection.first),
     );
   }
 }
