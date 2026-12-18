@@ -1,6 +1,6 @@
 -- Row-level security: who can see and change boards, items and API keys.
 begin;
-select plan(12);
+select plan(13);
 
 -- Users: owner, editor, viewer and an outsider.
 insert into auth.users (id, email) values
@@ -85,6 +85,21 @@ select ok(
 select ok(
   not has_function_privilege('anon', 'public.api_board_role(uuid, uuid)', 'execute'),
   'anon cannot call api_board_role'
+);
+
+-- Every table in public has row-level security on, so a new table cannot
+-- ship open to anyone holding the publishable key.
+reset role;
+select is(
+  array(
+    select c.relname::text
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity
+    order by 1
+  ),
+  array[]::text[],
+  'every public table has row-level security on'
 );
 
 select * from finish();

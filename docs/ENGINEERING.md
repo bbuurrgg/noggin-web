@@ -161,33 +161,22 @@ supabase start && supabase test db   # needs Docker
 CI (`.github/workflows/ci.yml`) runs all of the above plus `php -l`,
 `npm audit` and `supabase db lint` on every push and pull request.
 
-Conventions:
+Rules for adding to the code (where logic goes, layers, database and API
+rules, tests, definition of done) are in [BUILD_RULES.md](BUILD_RULES.md);
+`test/architecture_test.dart` enforces the layering and file-size rules.
+
+Map of the main pieces:
 
 - Feature-first folders: `lib/features/<feature>/{data,domain,presentation}`.
-  - `domain` holds models and repository interfaces; it imports neither
-    Flutter widgets nor Supabase.
-  - `data` holds the Supabase implementations and the providers that expose
-    them. It never imports `presentation`.
-  - `presentation` reads repositories through providers and never calls
-    Supabase. The only Supabase import allowed there is for exception types.
-- Repositories are narrow, one per area. Kanban has `BoardRepository`,
-  `StageRepository`, `TaskRepository`, `BoardMembershipRepository`,
-  `CommentRepository`, `BoardChatRepository` and `ActivityRepository`
+- Kanban repositories: `BoardRepository`, `StageRepository`,
+  `TaskRepository`, `BoardMembershipRepository`, `CommentRepository`,
+  `BoardChatRepository` and `ActivityRepository`
   (`kanban/domain/repositories/`), implemented in `kanban/data/supabase/`
-  with shared row mapping in `KanbanRowMapper`. Other areas: `AuthRepository`,
-  `ProfileRepository`, `ApiKeyRepository`.
-- A rule that must hold for every client (numbering, uniqueness, multi-row
-  changes, permissions) belongs in the database, with a pgTAP test, not in
-  Dart, PHP or TypeScript.
-- Every security rule above has a single owner; change it there and here.
-- Keep files under ~800 lines. A screen is one library file (the public widget
-  and a thin `State` whose `build` lays out the page) plus sub-folders:
-  standalone widgets are their own public libraries (e.g.
-  `kanban/presentation/task_card/`), and a large `State` is split with `part`
-  files into an abstract `…StateBase` (fields, lifecycle) and mixins `on` it
-  for actions and for each pane's `_build…` method
-  (e.g. `kanban/presentation/task_editor/`). Imports of moved public widgets
-  stay working through `export`s in the original file.
+  with shared row mapping in `KanbanRowMapper`. Other areas:
+  `AuthRepository`, `ProfileRepository`, `ApiKeyRepository`.
+- Example of a split screen: `kanban/presentation/task_editor/` (a
+  `…StateBase` with mixins in `part` files); standalone widgets such as
+  `kanban/presentation/task_card/`.
 - Widget tests use `test/support/fake_kanban_repository.dart`: one in-memory
   fake implements every kanban repository, and `testOverrides` swaps it in
   for all of their providers.
@@ -201,7 +190,8 @@ Ordered by risk to users first, then maintainability. The sequenced plan for thi
 2. **API protection.** Per-key rate limits, optional key expiry and a per-key
    activity log.
 3. **Split the remaining large files.** The dashboard, board and task editor
-   are split (see Conventions), and the kanban data layer is split by area.
+   are split, and the kanban data layer is split by area. The architecture
+   test stops the files below from growing.
    Still over 800 lines: `on_device_llm_task_command_service.dart`,
    `api_keys_section.dart`, `user_management_screen.dart`,
    `ai_command_sheet.dart` and `super_admin_workspaces_screen.dart`.
