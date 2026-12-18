@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../drive_links/data/google_drive_url_parser.dart';
 import '../../domain/kanban_auto_completion.dart';
 import '../../domain/kanban_task.dart';
+import '../attachments/attachment_image.dart';
 import '../kanban_board.dart';
 import '../task_details/task_details_sheet.dart';
 import '../task_editor_sheet.dart';
@@ -122,8 +123,8 @@ class TaskCardContent extends StatelessWidget {
             const SizedBox(height: 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
-              child: Image.network(
-                task.attachmentUrls.first,
+              child: AttachmentImage(
+                url: task.attachmentUrls.first,
                 height: 110,
                 width: double.infinity,
                 fit: BoxFit.cover,

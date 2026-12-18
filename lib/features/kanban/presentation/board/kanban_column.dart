@@ -242,7 +242,7 @@ class _KanbanColumnState extends ConsumerState<KanbanColumn> {
             final droppedTask = details.data;
             await ref
                 .read(taskRepositoryProvider)
-                .moveTask(taskId: droppedTask.id, status: stage.name);
+                .moveTask(taskId: droppedTask.id, stageId: stage.id);
             invalidateBoardTaskSideEffects(ref, boardId);
 
             if (mounted) {

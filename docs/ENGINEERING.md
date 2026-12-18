@@ -30,9 +30,23 @@ when you change architecture, security rules or the release process.
 4. **Keys are accepted only in headers** (`Authorization: Bearer` or
    `X-API-Key`), never in query strings, which end up in logs.
 5. **Uploads** are limited to 10 MB PNG/JPEG/GIF/WebP, checked by content, and
-   stored under a server-generated name with no overwrite.
-6. **Errors** returned to clients are generic; details go to server logs.
-7. **Secrets** never go in the repo: use environment variables or
+   stored under a server-generated name with no overwrite. The bucket enforces
+   the same limits.
+6. **Attachments are private.** The `task-attachments` bucket is not public;
+   storage policies let board members read and editors write. Stored
+   attachment URLs only identify a file. The app shows files through signed
+   links valid for one hour (`AttachmentImage`, `attachmentDisplayUrlProvider`);
+   the APIs return `download_url`s and only sign files under the item's own
+   board.
+7. **Usernames never reveal emails.** Username sign-in goes through the
+   `username-sign-in` Edge Function (`supabase/functions/`), which looks the
+   email up with the service role and returns only a session. An unknown
+   username and a wrong password get the same answer. It allows 5 failures
+   per username and 20 per IP address in 15 minutes
+   (`check_username_sign_in`). `login_email_for_username` is callable by the
+   service role only.
+8. **Errors** returned to clients are generic; details go to server logs.
+9. **Secrets** never go in the repo: use environment variables or
    `web/api.config.php` (git-ignored, blocked by `.htaccess`).
 
 ## Rolling out the API lock-down
@@ -65,6 +79,8 @@ has been applied anywhere.
 | `20261201000000_baseline` | The schema as it stood before migrations. Production already has it. |
 | `20261217000000_lock_down_api_access` | Removes anon access to API keys; adds `api_board_role` for the backends. |
 | `20261218000000_board_and_item_integrity` | Moves board and item rules into the database (see below). |
+| `20261219000000_private_attachments_and_username_sign_in` | Makes attachments private; moves username lookup behind the Edge Function. |
+| `20261220000000_items_by_stage_id` | Items point at stages by id; item rules apply to every writer (see below). |
 
 What `20261218000000` moves out of the clients:
 
@@ -82,15 +98,51 @@ What `20261218000000` moves out of the clients:
   `__meta_json__:` entries are converted to real columns, and the item-type
   check again allows epics and bugs (the baseline narrowed it by mistake).
 
+What `20261220000000` adds:
+
+- **`tasks.stage_id`** is an item's stage. `tasks.status` remains as a
+  read-only copy of the stage name, so readers that group by name and older
+  clients keep working; a write that sets only `status` is resolved to the
+  stage with that name. Renaming a stage changes one stage row and the copied
+  names follow, without logging each item as moved.
+- **Item rules run as a trigger on `tasks`**, not as functions the clients
+  must remember to call, because the REST APIs and the MCP server write with
+  the service role and bypass RLS. Every insert and update, from any writer:
+  - goes into the given stage, the stage named by `status`, or the board's
+    first stage; a stage from another board or an unknown name is rejected;
+  - may only have a parent on the same board, never itself or a descendant;
+  - cannot move to another board;
+  - has its title trimmed with runs of spaces collapsed.
+  Rejections are check violations (`23514`) with a message meant for users;
+  both REST APIs return them as `400` with that message.
+- **Deleting a stage that has items** directly is refused; `delete_stage`
+  deletes the items first. Deleting a board (or its owner's account) with
+  items no longer fails while logging the deleted items.
+
 ### First rollout to production
 
 1. Link the CLI once: `supabase link --project-ref <ref>`.
 2. Mark the baseline as applied (production already has it — do not run it):
    `supabase migration repair --status applied 20261201000000`.
-3. Deploy the API servers first (see "Rolling out the API lock-down").
-4. `supabase db push` applies `20261217…` and `20261218…`.
-5. Then release the new app. The new app needs the new functions; old app
-   versions keep working, because the tables did not lose any columns.
+3. Deploy the Edge Function: `supabase functions deploy username-sign-in`.
+   Check it: a POST with a real username and password returns tokens and no
+   email. It works with the current schema, so it can go first.
+4. Deploy the API servers and run `supabase db push` together (see "Rolling
+   out the API lock-down"): the new servers call `api_board_role` and leave
+   item placement to the database, and the new schema needs the service-role
+   key in the servers. `db push` applies `20261217…` to `20261220…`.
+5. Release the new app straight away. It needs the new schema (board and
+   stage functions, `tasks.stage_id`), so it cannot ship before step 4.
+
+What older app versions do after step 4: email sign-in, boards and moving
+items keep working. Username sign-in stops and attachment thumbnails stop
+loading (the bucket is private) until people update, so release the new
+version at the same time and, if the stores allow it, require the update.
+
+Watch after rollout: all username sign-ins reach Supabase Auth from the Edge
+Function, not from users' devices. If Auth's per-IP sign-in rate limit
+(Authentication → Rate Limits) starts rejecting them, raise it; the function
+does its own per-username and per-IP limiting.
 
 Every later change: add a migration, run `supabase db reset` and
 `supabase test db` locally, then `supabase db push`.
@@ -144,19 +196,18 @@ Conventions:
 
 Ordered by risk to users first, then maintainability. The sequenced plan for this work, including architecture, is in [DEC2026-direction.md](DEC2026-direction.md).
 
-1. **Private attachments.** `task-attachments` is a public bucket: anyone with
-   a URL can read a file. Make it private and serve signed URLs.
-2. **Username login leaks emails.** `login_email_for_username` lets anyone map
-   a username to an email address. Move username sign-in into an Edge Function
-   that signs in without returning the email.
+1. **Done:** private attachments and username sign-in without email leaks
+   (see Security model, points 6 and 7).
+2. **API protection.** Per-key rate limits, optional key expiry and a per-key
+   activity log.
 3. **Split the remaining large files.** The dashboard, board and task editor
    are split (see Conventions), and the kanban data layer is split by area.
    Still over 800 lines: `on_device_llm_task_command_service.dart`,
    `api_keys_section.dart`, `user_management_screen.dart`,
    `ai_command_sheet.dart` and `super_admin_workspaces_screen.dart`.
-4. **Stages by id.** Items point at their stage by name (`tasks.status`), so a
-   rename has to update every item. Add `tasks.stage_id`, backfill it, and
-   switch the clients over; then `rename_stage` touches one row.
+4. **Done:** stages by id (`tasks.stage_id`) and item rules for every
+   writer (migration `20261220000000`). Next in the same direction: drop
+   `tasks.status` once no client writes it, and merge the two REST APIs.
 5. **Test coverage.** Database rules have pgTAP tests. Still to add: widget
    tests for auth flows, the dashboard screen and chat, and API tests for both REST
    servers (authorisation matrix: owner, editor, viewer, outsider, scoped key).

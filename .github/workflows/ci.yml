@@ -68,3 +68,14 @@ jobs:
         run: supabase db lint --level error
       - name: Test access and business rules
         run: supabase test db
+
+  edge-functions:
+    name: Edge Functions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check
+        run: deno check supabase/functions/*/index.ts

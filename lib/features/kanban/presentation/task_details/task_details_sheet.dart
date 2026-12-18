@@ -13,6 +13,7 @@ import '../../../drive_links/presentation/drive_link_preview_block.dart';
 import '../../data/kanban_providers.dart';
 import '../../domain/kanban_auto_completion.dart';
 import '../../domain/kanban_task.dart';
+import '../attachments/attachment_image.dart';
 import '../kanban_board.dart';
 import '../task_card/task_card_content.dart';
 import '../task_card/task_visuals.dart';

@@ -3,6 +3,7 @@ import {
   CraneTaskBackend,
   ItemFilters,
   ItemPatch,
+  ItemResult,
   ItemSummary,
   NewItem,
   Row,
@@ -70,7 +71,7 @@ export class RestBackend implements CraneTaskBackend {
     return item;
   }
 
-  async createItem(workspaceId: string, item: NewItem): Promise<ItemSummary> {
+  async createItem(workspaceId: string, item: NewItem): Promise<ItemResult> {
     const { item: created } = await this.request<{ item: Row }>(
       'POST',
       `/boards/${encodeURIComponent(workspaceId)}/items`,
@@ -79,7 +80,7 @@ export class RestBackend implements CraneTaskBackend {
     return summarise(created);
   }
 
-  async updateItem(itemId: string, patch: ItemPatch): Promise<ItemSummary> {
+  async updateItem(itemId: string, patch: ItemPatch): Promise<ItemResult> {
     const { item } = await this.request<{ item: Row }>('PATCH', `/items/${encodeURIComponent(itemId)}`, patch);
     return summarise(item);
   }
@@ -137,6 +138,10 @@ export class RestBackend implements CraneTaskBackend {
   }
 }
 
-function summarise(row: Row | null | undefined): ItemSummary {
-  return { id: String(row?.id ?? ''), title: String(row?.title ?? '') };
+function summarise(row: Row | null | undefined): ItemResult {
+  return {
+    id: String(row?.id ?? ''),
+    title: String(row?.title ?? ''),
+    status: String(row?.status ?? ''),
+  };
 }

@@ -2,7 +2,14 @@ import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import crypto from 'crypto';
 import dotenv from 'dotenv';
-import { ALLOWED_IMAGE_TYPES, UploadValidationError, validateImage } from './images.js';
+import {
+  ALLOWED_IMAGE_TYPES,
+  ATTACHMENT_BUCKET,
+  ATTACHMENT_LINK_SECONDS,
+  UploadValidationError,
+  attachmentPath,
+  validateImage,
+} from './images.js';
 import { getSupabase } from './supabase.js';
 
 dotenv.config();
@@ -17,6 +24,28 @@ function sendUnexpectedError(res: Response, err: unknown): void {
   }
   console.error('[CraneTask REST API] Unexpected error:', err);
   res.status(500).json({ error: 'InternalServerError', message: 'An unexpected error occurred.' });
+}
+
+/**
+ * Maps a database error to a response. Item and stage rules run in the
+ * database and raise check violations with messages written for API users;
+ * anything else is logged and reported without internals.
+ */
+function sendDatabaseError(res: Response, error: { code?: string; message: string }, context: string): void {
+  if (error.code === '23514' || error.code === '22P02') {
+    res.status(400).json({ error: 'BadRequest', message: error.message });
+    return;
+  }
+  if (error.code === '23503') {
+    res.status(400).json({ error: 'BadRequest', message: 'A referenced record does not exist.' });
+    return;
+  }
+  if (error.code === '23505') {
+    res.status(409).json({ error: 'Conflict', message: 'The item conflicts with an existing record.' });
+    return;
+  }
+  console.error(`[CraneTask REST API] ${context} failed:`, error);
+  res.status(500).json({ error: 'InternalServerError', message: `Failed to ${context}.` });
 }
 
 export interface ApiKeyContext {
@@ -235,7 +264,7 @@ export function createApiApp() {
 
       const { data, error } = await query.order('name');
       if (error) {
-        res.status(500).json({ error: error.message });
+        sendDatabaseError(res, error, 'list boards');
         return;
       }
 
@@ -322,7 +351,7 @@ export function createApiApp() {
         .range(parsedOffset, parsedOffset + parsedLimit - 1);
 
       if (error) {
-        res.status(500).json({ error: error.message });
+        sendDatabaseError(res, error, 'list items');
         return;
       }
 
@@ -387,7 +416,8 @@ export function createApiApp() {
     const {
       title,
       description,
-      status = 'To Do',
+      stage_id,
+      status,
       item_type,
       priority = 'medium',
       story_points,
@@ -416,7 +446,6 @@ export function createApiApp() {
         board_id: boardId,
         title: title.trim(),
         description: description?.trim() || null,
-        status: status || 'To Do',
         priority: priority.toLowerCase(),
         sort_order: 0,
         created_by: context.userId,
@@ -425,6 +454,10 @@ export function createApiApp() {
         updated_at: now,
       };
 
+      // The database places the item: stage_id, else the stage named
+      // status, else the board's first stage.
+      if (typeof stage_id === 'string' && stage_id) payload.stage_id = stage_id;
+      else if (typeof status === 'string' && status.trim()) payload.status = status.trim();
       if (resolvedItemType) payload.item_type = resolvedItemType;
       if (typeof story_points === 'number') payload.story_points = story_points;
       if (parent_task_id) payload.parent_task_id = parent_task_id;
@@ -478,33 +511,9 @@ export function createApiApp() {
       }
       if (due_at) payload.due_at = new Date(due_at).toISOString();
 
-      let { data, error } = await client.from('tasks').insert(payload).select().single();
-
-      // Fallback 1: If database schema constraint has not yet been migrated for 'bug', retry as 'task' with 'bug' tag
-      if (error && (error.message.includes('tasks_item_type_check') || error.message.includes('check constraint')) && payload.item_type === 'bug') {
-        payload.item_type = 'task';
-        payload.task_tags = Array.from(new Set([...(payload.task_tags || []), 'bug']));
-        const retry = await client.from('tasks').insert(payload).select().single();
-        data = retry.data;
-        error = retry.error;
-      }
-
-      // Fallback 2: If database schema cache is missing newer columns (e.g. acceptance_criteria, item_type), retry without them
-      while (error && error.message.includes("Could not find the '") && error.message.includes("' column")) {
-        const match = error.message.match(/Could not find the '([^']+)' column/);
-        if (match && match[1] && match[1] in payload) {
-          console.warn(`[CraneTask REST API] Column "${match[1]}" not in schema cache. Retrying without it.`);
-          delete payload[match[1]];
-          const retry = await client.from('tasks').insert(payload).select().single();
-          data = retry.data;
-          error = retry.error;
-        } else {
-          break;
-        }
-      }
-
+      const { data, error } = await client.from('tasks').insert(payload).select().single();
       if (error) {
-        res.status(500).json({ error: error.message });
+        sendDatabaseError(res, error, 'create item');
         return;
       }
 
@@ -566,7 +575,8 @@ export function createApiApp() {
       const b = req.body;
       if (b.title !== undefined) updates.title = String(b.title).trim();
       if (b.description !== undefined) updates.description = b.description ? String(b.description).trim() : null;
-      if (b.status !== undefined) updates.status = String(b.status).trim();
+      if (b.stage_id !== undefined) updates.stage_id = b.stage_id;
+      else if (b.status !== undefined) updates.status = String(b.status).trim();
       if (b.priority !== undefined) updates.priority = String(b.priority).toLowerCase().trim();
       if (b.item_type !== undefined) updates.item_type = String(b.item_type).toLowerCase().trim();
       if (b.story_points !== undefined) updates.story_points = b.story_points;
@@ -584,7 +594,7 @@ export function createApiApp() {
         .single();
 
       if (updateError) {
-        res.status(500).json({ error: updateError.message });
+        sendDatabaseError(res, updateError, 'update item');
         return;
       }
 
@@ -617,7 +627,7 @@ export function createApiApp() {
 
       const { error } = await client.from('tasks').delete().eq('id', itemId);
       if (error) {
-        res.status(500).json({ error: error.message });
+        sendDatabaseError(res, error, 'delete item');
         return;
       }
 
@@ -633,6 +643,16 @@ export function createApiApp() {
   // --------------------------------------------------------------------------
   // 3. Image Uploads (Pre-save & Post-save)
   // --------------------------------------------------------------------------
+
+  // Helper: a link that opens a stored attachment for ATTACHMENT_LINK_SECONDS.
+  const signedAttachmentUrl = async (path: string): Promise<string> => {
+    const { client } = await getSupabase();
+    const { data, error } = await client.storage
+      .from(ATTACHMENT_BUCKET)
+      .createSignedUrl(path, ATTACHMENT_LINK_SECONDS);
+    if (error || !data) throw new Error(`Failed to sign attachment: ${error?.message}`);
+    return data.signedUrl;
+  };
 
   // Helper: process and upload image bytes to Supabase Storage
   const uploadImageBuffer = async (
@@ -707,7 +727,10 @@ export function createApiApp() {
 
       res.status(201).json({
         success: true,
+        // Store `url` on the item; open the file with `download_url`.
         url: publicUrl,
+        download_url: await signedAttachmentUrl(attachmentPath(publicUrl)!),
+        download_url_expires_in: ATTACHMENT_LINK_SECONDS,
         file_name: fileName,
         content_type: contentType,
         bytes: buffer.length,
@@ -795,13 +818,15 @@ export function createApiApp() {
         .single();
 
       if (updateError) {
-        res.status(500).json({ error: updateError.message });
+        sendDatabaseError(res, updateError, 'update item');
         return;
       }
 
       res.status(201).json({
         success: true,
         url: publicUrl,
+        download_url: await signedAttachmentUrl(attachmentPath(publicUrl)!),
+        download_url_expires_in: ATTACHMENT_LINK_SECONDS,
         item: updated,
       });
     } catch (err: any) {
@@ -814,6 +839,46 @@ export function createApiApp() {
   // --------------------------------------------------------------------------
 
   // GET /api/v1/items/:itemId/comments
+  // GET /api/v1/items/:itemId/attachments: links that open the item's attachments
+  app.get('/api/v1/items/:itemId/attachments', authenticate, async (req: Request, res: Response) => {
+    const { itemId } = req.params;
+
+    try {
+      const { client } = await getSupabase();
+      const { data: task } = await client
+        .from('tasks')
+        .select('board_id, attachment_urls')
+        .eq('id', itemId)
+        .maybeSingle();
+      if (!task || !(await checkBoardScope(req, task.board_id, 'read'))) {
+        res.status(404).json({ error: 'NotFound', message: 'Item not found' });
+        return;
+      }
+
+      const urls: unknown[] = Array.isArray(task.attachment_urls) ? task.attachment_urls : [];
+      const attachments = await Promise.all(
+        urls
+          .filter((url): url is string => typeof url === 'string')
+          .map(async (url) => {
+            const path = attachmentPath(url);
+            if (path === null) return { url, download_url: url };
+            // Only sign files stored under this item's board, so a URL copied
+            // from another board cannot be used to read that board's files.
+            const ownFile = path.startsWith(`${task.board_id}/`);
+            return { url, download_url: ownFile ? await signedAttachmentUrl(path) : null };
+          }),
+      );
+
+      res.json({
+        attachments,
+        count: attachments.length,
+        download_url_expires_in: ATTACHMENT_LINK_SECONDS,
+      });
+    } catch (err: any) {
+      sendUnexpectedError(res, err);
+    }
+  });
+
   app.get('/api/v1/items/:itemId/comments', authenticate, async (req: Request, res: Response) => {
     const { itemId } = req.params;
 
@@ -832,7 +897,7 @@ export function createApiApp() {
         .order('created_at', { ascending: true });
 
       if (error) {
-        res.status(500).json({ error: error.message });
+        sendDatabaseError(res, error, 'list comments');
         return;
       }
 

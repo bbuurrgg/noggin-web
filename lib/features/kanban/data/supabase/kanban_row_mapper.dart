@@ -35,6 +35,7 @@ abstract final class KanbanRowMapper {
       title: row['title'] as String,
       description: row['description'] as String?,
       status: row['status'] as String,
+      stageId: row['stage_id'] as String?,
       priority: TaskPriority.normalize(row['priority'] as String?),
       sortOrder: row['sort_order'] as int? ?? 0,
       createdAt: DateTime.parse(row['created_at'] as String),

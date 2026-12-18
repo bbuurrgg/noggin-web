@@ -113,6 +113,12 @@ class FakeKanbanRepository
   }
 
   @override
+  Future<String> attachmentDisplayUrl(
+    String attachmentUrl, {
+    Duration validFor = const Duration(hours: 1),
+  }) async => attachmentUrl;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('FakeKanbanRepository.${invocation.memberName}');
 }

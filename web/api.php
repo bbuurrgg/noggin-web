@@ -25,6 +25,8 @@ ini_set('display_errors', '0');
 
 const API_VERSION = '2.0.0';
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+/** Signed attachment links are valid for one hour. */
+const ATTACHMENT_LINK_SECONDS = 3600;
 const MAX_TITLE_LENGTH = 160;
 const ALLOWED_ITEM_TYPES = ['task', 'story', 'epic', 'bug'];
 const ALLOWED_PRIORITIES = ['low', 'medium', 'high', 'urgent'];
@@ -155,6 +157,11 @@ function fail_upstream(array $res, string $context): void
 {
     error_log("[noggin-api] $context failed with status {$res['status']}: " . json_encode($res['data']));
     $status = $res['status'];
+    // Item and stage rules run in the database and explain what was wrong.
+    $code = is_array($res['data']) ? ($res['data']['code'] ?? null) : null;
+    if ($code === '23514' && is_string($res['data']['message'] ?? null)) {
+        fail(400, 'BadRequest', $res['data']['message']);
+    }
     if ($status === 409) {
         fail(409, 'Conflict', 'The item conflicts with an existing record.');
     }
@@ -374,16 +381,26 @@ function is_http_url(string $value): bool
     return ($scheme === 'https' || $scheme === 'http') && filter_var($value, FILTER_VALIDATE_URL) !== false;
 }
 
-function require_parent_in_board($parentId, string $boardId): string
+/** Checks the id's format; the database checks that it is on the item's board. */
+function clean_item_id($value, string $field): string
 {
-    if (!is_uuid($parentId)) {
-        fail(400, 'BadRequest', 'parent_task_id must be a valid item id.');
+    if (!is_uuid($value)) {
+        fail(400, 'BadRequest', "$field must be a valid id.");
     }
-    $res = supabase_request('/rest/v1/tasks?id=eq.' . $parentId . '&board_id=eq.' . $boardId . '&select=id&limit=1');
-    if (!is_success($res) || !is_array($res['data']) || count($res['data']) === 0) {
-        fail(400, 'BadRequest', 'parent_task_id must reference an item on the same board.');
+    return $value;
+}
+
+/**
+ * Sets the item's stage: stage_id if given, else the stage named status.
+ * The database rejects stages that are not on the item's board.
+ */
+function apply_stage(array &$payload, array $input): void
+{
+    if (isset($input['stage_id'])) {
+        $payload['stage_id'] = clean_item_id($input['stage_id'], 'stage_id');
+    } elseif (is_string($input['status'] ?? null) && trim($input['status']) !== '') {
+        $payload['status'] = trim($input['status']);
     }
-    return $parentId;
 }
 
 // ---------------------------------------------------------------------------
@@ -416,6 +433,37 @@ function detect_image_type(string $bytes): ?string
     return null;
 }
 
+/**
+ * The path inside the private task-attachments bucket that $url refers to,
+ * or null for any other URL. Stored attachment URLs identify a file; they do
+ * not open it.
+ */
+function attachment_path(string $url): ?string
+{
+    if (!preg_match('#/storage/v1/object/(?:public/|authenticated/|sign/)?task-attachments/([^?\#]+)#', $url, $m)) {
+        return null;
+    }
+    $path = rawurldecode($m[1]);
+    return str_contains($path, '..') ? null : $path;
+}
+
+/** A link to a stored attachment that works for ATTACHMENT_LINK_SECONDS. */
+function signed_attachment_url(string $path): string
+{
+    global $CONFIG;
+
+    $encoded = implode('/', array_map('rawurlencode', explode('/', $path)));
+    $res = supabase_request(
+        '/storage/v1/object/sign/task-attachments/' . $encoded,
+        'POST',
+        ['expiresIn' => ATTACHMENT_LINK_SECONDS]
+    );
+    if (!is_success($res) || !is_string($res['data']['signedURL'] ?? null)) {
+        fail_upstream($res, 'sign attachment');
+    }
+    return $CONFIG['url'] . '/storage/v1' . $res['data']['signedURL'];
+}
+
 /** Validates image bytes and stores them; returns upload metadata. */
 function store_image(string $boardId, string $bytes, string $fileName): array
 {
@@ -444,7 +492,10 @@ function store_image(string $boardId, string $bytes, string $fileName): array
     }
 
     return [
+        // Store `url` on the item; open the file with `download_url`.
         'url' => $CONFIG['url'] . '/storage/v1/object/public/task-attachments/' . $storagePath,
+        'download_url' => signed_attachment_url($storagePath),
+        'download_url_expires_in' => ATTACHMENT_LINK_SECONDS,
         'fileName' => basename($fileName) ?: 'upload.' . ALLOWED_IMAGE_TYPES[$mime],
         'mimeType' => $mime,
         'size' => strlen($bytes),
@@ -638,7 +689,6 @@ if (preg_match("#^/boards/$ID/(items|stories|bugs|epics)$#", $uri, $m) && $metho
         'board_id' => $boardId,
         'title' => clean_title($jsonInput['title'] ?? null),
         'description' => is_string($jsonInput['description'] ?? null) ? trim($jsonInput['description']) : null,
-        'status' => is_string($jsonInput['status'] ?? null) && trim($jsonInput['status']) !== '' ? trim($jsonInput['status']) : 'To Do',
         'priority' => clean_enum($jsonInput['priority'] ?? 'medium', ALLOWED_PRIORITIES, 'priority'),
         'item_type' => clean_enum($jsonInput['item_type'] ?? $defaults[$m[2]], ALLOWED_ITEM_TYPES, 'item_type'),
         'sort_order' => 0,
@@ -650,8 +700,10 @@ if (preg_match("#^/boards/$ID/(items|stories|bugs|epics)$#", $uri, $m) && $metho
     if (isset($jsonInput['story_points']) && is_numeric($jsonInput['story_points'])) {
         $payload['story_points'] = (int) $jsonInput['story_points'];
     }
+    // Without a stage, the database uses the board's first one.
+    apply_stage($payload, $jsonInput);
     if (!empty($jsonInput['parent_task_id'])) {
-        $payload['parent_task_id'] = require_parent_in_board($jsonInput['parent_task_id'], $boardId);
+        $payload['parent_task_id'] = clean_item_id($jsonInput['parent_task_id'], 'parent_task_id');
     }
     if (isset($jsonInput['acceptance_criteria'])) {
         $payload['acceptance_criteria'] = clean_acceptance_criteria($jsonInput['acceptance_criteria']);
@@ -702,6 +754,31 @@ if (preg_match("#^/items/$ID/comments$#", $uri, $m) && $method === 'GET') {
     respond(200, ['comments' => $res['data'], 'count' => count($res['data'])]);
 }
 
+// GET /items/{id}/attachments: links that open the item's attachments
+if (preg_match("#^/items/$ID/attachments$#", $uri, $m) && $method === 'GET') {
+    $context = authenticate();
+    $item = require_item_access($context, $m[1], false);
+    $attachments = [];
+    foreach ($item['attachment_urls'] ?? [] as $url) {
+        if (!is_string($url)) {
+            continue;
+        }
+        $path = attachment_path($url);
+        // Only sign files stored under this item's board, so a URL copied
+        // from another board cannot be used to read that board's files.
+        $ownFile = $path !== null && str_starts_with($path, $item['board_id'] . '/');
+        $attachments[] = [
+            'url' => $url,
+            'download_url' => $ownFile ? signed_attachment_url($path) : ($path === null ? $url : null),
+        ];
+    }
+    respond(200, [
+        'attachments' => $attachments,
+        'count' => count($attachments),
+        'download_url_expires_in' => ATTACHMENT_LINK_SECONDS,
+    ]);
+}
+
 // POST /items/{id}/comments
 if (preg_match("#^/items/$ID/comments$#", $uri, $m) && $method === 'POST') {
     $context = authenticate();
@@ -734,9 +811,7 @@ if (preg_match("#^/items/$ID$#", $uri, $m) && $method === 'PATCH') {
     if (array_key_exists('description', $jsonInput)) {
         $updates['description'] = is_string($jsonInput['description']) ? trim($jsonInput['description']) : null;
     }
-    if (isset($jsonInput['status']) && is_string($jsonInput['status']) && trim($jsonInput['status']) !== '') {
-        $updates['status'] = trim($jsonInput['status']);
-    }
+    apply_stage($updates, $jsonInput);
     if (isset($jsonInput['priority'])) {
         $updates['priority'] = clean_enum($jsonInput['priority'], ALLOWED_PRIORITIES, 'priority');
     }
@@ -752,7 +827,7 @@ if (preg_match("#^/items/$ID$#", $uri, $m) && $method === 'PATCH') {
     if (array_key_exists('parent_task_id', $jsonInput)) {
         $updates['parent_task_id'] = $jsonInput['parent_task_id'] === null
             ? null
-            : require_parent_in_board($jsonInput['parent_task_id'], $item['board_id']);
+            : clean_item_id($jsonInput['parent_task_id'], 'parent_task_id');
     }
     if (isset($jsonInput['acceptance_criteria'])) {
         $updates['acceptance_criteria'] = clean_acceptance_criteria($jsonInput['acceptance_criteria']);

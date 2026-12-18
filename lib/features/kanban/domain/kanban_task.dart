@@ -173,6 +173,7 @@ class KanbanTask {
     required this.boardId,
     required this.title,
     required this.status,
+    this.stageId,
     this.itemType = KanbanItemType.defaultValue,
     this.priority = TaskPriority.defaultValue,
     required this.sortOrder,
@@ -196,7 +197,12 @@ class KanbanTask {
   final String itemType;
   final String title;
   final String? description;
+
+  /// The stage's name, kept in step with [stageId] by the database.
   final String status;
+
+  /// The stage the item is in. Null only for items built in memory.
+  final String? stageId;
   final String priority;
   final int sortOrder;
   final DateTime createdAt;
@@ -225,6 +231,7 @@ class KanbanTask {
     String? title,
     String? description,
     String? status,
+    String? stageId,
     String? priority,
     int? sortOrder,
     DateTime? createdAt,
@@ -249,6 +256,7 @@ class KanbanTask {
       title: title ?? this.title,
       description: description ?? this.description,
       status: status ?? this.status,
+      stageId: stageId ?? this.stageId,
       priority: priority ?? this.priority,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,

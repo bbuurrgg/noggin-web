@@ -412,8 +412,8 @@ mixin _TaskDetailsMainContent
                               onTap: () => showAttachmentImage(context, url),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
-                                child: Image.network(
-                                  url,
+                                child: AttachmentImage(
+                                  url: url,
                                   width: 132,
                                   height: 132,
                                   fit: BoxFit.cover,

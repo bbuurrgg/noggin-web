@@ -28,7 +28,7 @@ export function registerItemTools(server: McpServer) {
     {
       workspace_id: z.string().uuid().describe('The UUID of the project or list'),
       item_type: z.enum(itemTypes).optional().describe('Filter by item type'),
-      status: z.string().optional().describe('Filter by column/stage status (e.g. "Todo", "In Progress", "Done")'),
+      status: z.string().optional().describe('Filter by stage name (e.g. "To Do", "In Progress", "Done")'),
       priority: z.enum(priorities).optional().describe('Filter by priority'),
       parent_task_id: z.string().uuid().optional().describe('Filter child items belonging to a specific Story or Epic UUID'),
       search: z.string().optional().describe('Keyword search in title or description'),
@@ -53,7 +53,7 @@ export function registerItemTools(server: McpServer) {
       title: z.string().min(1).max(160).describe('Title of the item'),
       item_type: z.enum(itemTypes).default('task').describe('Type of item: "epic", "story", "bug", or "task"'),
       description: z.string().optional().describe('Markdown narrative or details for the item'),
-      status: z.string().default('Todo').describe('Column/stage name (e.g. "Todo", "In Progress", "Done")'),
+      status: z.string().optional().describe('Stage name (e.g. "To Do", "In Progress", "Done"). Omit to use the board\'s first stage.'),
       priority: z.enum(priorities).default('medium').describe('Priority level'),
       story_points: z.number().int().optional().describe('Estimate (e.g. 1, 2, 3, 5, 8, 13)'),
       parent_task_id: z.string().uuid().optional().describe('Parent Story or Epic UUID'),
@@ -61,16 +61,15 @@ export function registerItemTools(server: McpServer) {
       tags: z.array(z.string()).optional().describe('Tags/labels for filtering'),
       due_at: z.string().datetime({ offset: true }).optional().describe('Due date in ISO-8601 format (e.g. "2026-11-20T18:00:00Z")'),
     },
-    ({ workspace_id, acceptance_criteria, item_type = 'task', status = 'Todo', priority = 'medium', ...rest }) =>
+    ({ workspace_id, acceptance_criteria, item_type = 'task', priority = 'medium', ...rest }) =>
       runTool(async (backend) => {
         const item = await backend.createItem(workspace_id, {
           ...rest,
           item_type,
-          status,
           priority,
           acceptance_criteria: acceptance_criteria ? normaliseCriteria(acceptance_criteria) : undefined,
         });
-        return `Created ${item_type} "${item.title}" (ID: ${item.id}) in stage "${status}"`;
+        return `Created ${item_type} "${item.title}" (ID: ${item.id}) in stage "${item.status}"`;
       })
   );
 
@@ -82,22 +81,21 @@ export function registerItemTools(server: McpServer) {
       title: z.string().min(1).max(160).describe('Bug summary or error message'),
       description: z.string().optional().describe('Reproduction steps, expected vs actual behavior, error logs (Markdown supported)'),
       priority: z.enum(priorities).default('high').describe('Bug severity / priority level'),
-      status: z.string().default('Todo').describe('Initial column/stage name (e.g. "Todo", "In Progress")'),
+      status: z.string().optional().describe('Initial stage name (e.g. "To Do", "In Progress"). Omit to use the board\'s first stage.'),
       parent_story_id: z.string().uuid().optional().describe('Parent Story or Epic UUID associated with this bug'),
       tags: z.array(z.string()).optional().describe('Tags for categorizing the bug (e.g. ["frontend", "regression"])'),
       due_at: z.string().datetime({ offset: true }).optional().describe('Target resolution date in ISO-8601 format'),
     },
-    ({ workspace_id, parent_story_id, tags = [], priority = 'high', status = 'Todo', ...rest }) =>
+    ({ workspace_id, parent_story_id, tags = [], priority = 'high', ...rest }) =>
       runTool(async (backend) => {
         const item = await backend.createItem(workspace_id, {
           ...rest,
           item_type: 'bug',
           priority,
-          status,
           parent_task_id: parent_story_id,
           tags: Array.from(new Set([...tags, 'bug'])),
         });
-        return `Bug report created: "${item.title}" (ID: ${item.id}) in stage "${status}" with priority "${priority}"`;
+        return `Bug report created: "${item.title}" (ID: ${item.id}) in stage "${item.status}" with priority "${priority}"`;
       })
   );
 
@@ -136,7 +134,7 @@ export function registerItemTools(server: McpServer) {
     ({ item_id, new_status }) =>
       runTool(async (backend) => {
         const item = await backend.updateItem(item_id, { status: new_status });
-        return `Moved "${item.title}" to "${new_status}".`;
+        return `Moved "${item.title}" to "${item.status}".`;
       })
   );
 

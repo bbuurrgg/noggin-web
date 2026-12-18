@@ -11,11 +11,16 @@ abstract interface class TaskRepository {
 
   /// Creates an item and returns its id. The database assigns its
   /// per-board item number.
+  ///
+  /// The item goes into [stageId] if given, else the stage named [status],
+  /// else the board's first stage. The database rejects a stage that is not
+  /// on the board.
   Future<String> createTask({
     required String boardId,
     required String title,
     String? description,
-    required String status,
+    String? stageId,
+    String? status,
     String itemType = KanbanItemType.defaultValue,
     String priority = TaskPriority.defaultValue,
     String? assigneeId,
@@ -27,11 +32,8 @@ abstract interface class TaskRepository {
     List<String> attachmentUrls = const [],
   });
 
-  Future<void> moveTask({
-    required String taskId,
-    required String status,
-    int? sortOrder,
-  });
+  /// Moves an item to another stage on its board.
+  Future<void> moveTask({required String taskId, required String stageId});
 
   /// Best match for a title said aloud: exact (ignoring case and
   /// punctuation) first, then partial.
@@ -40,7 +42,8 @@ abstract interface class TaskRepository {
   Future<void> updateTaskTitle({required String taskId, required String title});
 
   /// Updates only the fields that are given. Use the `clear…` flags to set a
-  /// nullable field back to null.
+  /// nullable field back to null. A [status] moves the item to the stage
+  /// with that name.
   Future<void> updateTask({
     required String taskId,
     String? itemType,
@@ -62,12 +65,23 @@ abstract interface class TaskRepository {
 
   /// Uploads a file for an item and returns its URL. Does not attach it;
   /// pass the URL to [updateTask].
+  ///
+  /// The URL identifies the file but does not open it: attachments are
+  /// private. Use [attachmentDisplayUrl] to get a link that does.
   Future<String> uploadTaskAttachment({
     required String boardId,
     required String taskId,
     required String fileName,
     required Uint8List bytes,
     String? contentType,
+  });
+
+  /// A link that opens [attachmentUrl] for the signed-in user. Uploaded
+  /// files get a signed link valid for [validFor]; other URLs are returned
+  /// unchanged.
+  Future<String> attachmentDisplayUrl(
+    String attachmentUrl, {
+    Duration validFor = const Duration(hours: 1),
   });
 
   Future<void> clearTaskDescription(String taskId);

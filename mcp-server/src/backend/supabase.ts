@@ -6,6 +6,7 @@ import {
   CraneTaskBackend,
   ItemFilters,
   ItemPatch,
+  ItemResult,
   ItemSummary,
   NewItem,
   Row,
@@ -88,7 +89,7 @@ export class SupabaseBackend implements CraneTaskBackend {
     return { ...item.data, comments: comments.data ?? [], child_items: children.data ?? [] };
   }
 
-  async createItem(workspaceId: string, item: NewItem): Promise<ItemSummary> {
+  async createItem(workspaceId: string, item: NewItem): Promise<ItemResult> {
     const { data, error } = await this.client
       .from('tasks')
       .insert({
@@ -96,7 +97,7 @@ export class SupabaseBackend implements CraneTaskBackend {
         title: item.title,
         description: item.description ?? null,
         item_type: item.item_type,
-        status: item.status,
+        status: item.status ?? null,
         priority: item.priority,
         story_points: item.story_points ?? null,
         parent_task_id: item.parent_task_id ?? null,
@@ -106,13 +107,13 @@ export class SupabaseBackend implements CraneTaskBackend {
         created_by: this.userId,
         updated_by: this.userId,
       })
-      .select('id, title')
+      .select('id, title, status')
       .single();
     if (error || !data) throw new BackendError(`Failed to create item: ${error?.message}`);
     return data;
   }
 
-  async updateItem(itemId: string, patch: ItemPatch): Promise<ItemSummary> {
+  async updateItem(itemId: string, patch: ItemPatch): Promise<ItemResult> {
     const { tags, ...rest } = patch;
     const payload: Row = {
       ...rest,
@@ -124,7 +125,7 @@ export class SupabaseBackend implements CraneTaskBackend {
       .from('tasks')
       .update(payload)
       .eq('id', itemId)
-      .select('id, title')
+      .select('id, title, status')
       .single();
     if (error || !data) throw new BackendError(`Failed to update item: ${error?.message ?? 'not found'}`);
     return data;

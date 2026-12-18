@@ -88,11 +88,12 @@ class AiTaskCommandExecutor {
                 'The on-device AI did not provide enough details to create a task.',
           );
         }
+        // Without a stage, the database uses the board's first one.
         await _tasks.createTask(
           boardId: command.boardId,
           title: title,
           description: command.description,
-          status: status == null || status.isEmpty ? 'To Do' : status,
+          status: status,
         );
         return AiTaskCommandResult(
           success: true,
@@ -112,10 +113,7 @@ class AiTaskCommandExecutor {
             message: 'The on-device AI did not provide tasks to create.',
           );
         }
-        final status =
-            command.status == null || command.status!.isEmpty
-                ? 'To Do'
-                : command.status!;
+        final status = command.status;
         for (final title in titles) {
           await _tasks.createTask(
             boardId: command.boardId,
@@ -142,7 +140,8 @@ class AiTaskCommandExecutor {
                 'The on-device AI did not choose a destination stage.',
           );
         }
-        await _tasks.moveTask(taskId: command.taskId, status: status);
+        // The AI names the stage; the database resolves the name.
+        await _tasks.updateTask(taskId: command.taskId, status: status);
         return AiTaskCommandResult(
           success: true,
           message: command.message ?? 'Moved task to $status.',

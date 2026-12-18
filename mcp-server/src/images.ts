@@ -35,3 +35,20 @@ export function validateImage(buffer: Buffer): string {
   }
   return type;
 }
+
+/** The private bucket that holds item attachments. */
+export const ATTACHMENT_BUCKET = 'task-attachments';
+
+/** Signed attachment links are valid for one hour. */
+export const ATTACHMENT_LINK_SECONDS = 3600;
+
+/**
+ * The path inside the attachments bucket that `url` refers to, or null for
+ * any other URL. Stored attachment URLs identify a file; they do not open it.
+ */
+export function attachmentPath(url: string): string | null {
+  const match = /\/storage\/v1\/object\/(?:public\/|authenticated\/|sign\/)?task-attachments\/([^?#]+)/.exec(url);
+  if (!match) return null;
+  const path = decodeURIComponent(match[1]);
+  return path.length === 0 || path.includes('..') ? null : path;
+}

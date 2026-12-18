@@ -27,7 +27,8 @@ export interface NewItem {
   title: string;
   item_type: ItemType;
   description?: string;
-  status: string;
+  /** Stage name. Omit to use the board's first stage. */
+  status?: string;
   priority: Priority;
   story_points?: number;
   parent_task_id?: string;
@@ -54,6 +55,11 @@ export interface ItemSummary {
   title: string;
 }
 
+/** A created or updated item, with the stage the database placed it in. */
+export interface ItemResult extends ItemSummary {
+  status: string;
+}
+
 export type Row = Record<string, unknown>;
 
 /** An error whose message is safe to show to the MCP client. */
@@ -67,8 +73,8 @@ export interface CraneTaskBackend {
   deleteWorkspace(workspaceId: string): Promise<void>;
   listItems(workspaceId: string, filters: ItemFilters): Promise<Row[]>;
   getItem(itemId: string): Promise<Row>;
-  createItem(workspaceId: string, item: NewItem): Promise<ItemSummary>;
-  updateItem(itemId: string, patch: ItemPatch): Promise<ItemSummary>;
+  createItem(workspaceId: string, item: NewItem): Promise<ItemResult>;
+  updateItem(itemId: string, patch: ItemPatch): Promise<ItemResult>;
   deleteItem(itemId: string): Promise<void>;
   addComment(itemId: string, body: string): Promise<void>;
   /** Stores an image and returns its URL. */

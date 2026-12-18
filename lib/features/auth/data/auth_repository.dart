@@ -34,18 +34,19 @@ class AuthRepository {
 
   /// Signs in with an email address or a username.
   ///
-  /// Throws [AuthException] for any failure, including an unknown username,
-  /// so callers can show one generic message and not reveal which part was
-  /// wrong.
+  /// Usernames go through the `username-sign-in` Edge Function, which finds
+  /// the email on the server and never sends it to the device. Throws
+  /// [AuthException] for any failure; an unknown username and a wrong
+  /// password give the same error.
   Future<void> signIn({
     required String identity,
     required String password,
   }) async {
-    final email = await _emailForIdentity(identity);
-    if (email == null || email.isEmpty) {
-      throw const AuthException('Invalid login credentials');
+    if (identity.contains('@')) {
+      await _auth.signInWithPassword(email: identity, password: password);
+      return;
     }
-    await _auth.signInWithPassword(email: email, password: password);
+    await _signInWithUsername(identity, password);
   }
 
   /// Sends a reset link. Errors are swallowed on purpose: the UI always
@@ -82,13 +83,48 @@ class AuthRepository {
     );
   }
 
-  Future<String?> _emailForIdentity(String identity) async {
-    if (identity.contains('@')) return identity;
-    final email = await _client.rpc<dynamic>(
-      'login_email_for_username',
-      params: {'target_username': identity},
-    );
-    return email as String?;
+  Future<void> _signInWithUsername(String username, String password) async {
+    final FunctionResponse response;
+    try {
+      response = await _client.functions.invoke(
+        'username-sign-in',
+        body: {'username': username, 'password': password},
+      );
+    } on FunctionException catch (error) {
+      throw _usernameSignInError(error);
+    }
+    final data = response.data;
+    final refreshToken = data is Map ? data['refresh_token'] : null;
+    if (refreshToken is! String || refreshToken.isEmpty) {
+      throw const AuthException('Could not complete sign in.');
+    }
+    await _auth.setSession(refreshToken);
+  }
+
+  static AuthException _usernameSignInError(FunctionException error) {
+    final details = error.details;
+    final code = details is Map ? details['error'] : null;
+    return switch (code) {
+      'too_many_attempts' => const AuthException(
+        'Too many sign-in attempts. Wait 15 minutes and try again.',
+        statusCode: '429',
+        code: 'too_many_attempts',
+      ),
+      'email_not_confirmed' => const AuthException(
+        'Email not confirmed',
+        statusCode: '400',
+        code: 'email_not_confirmed',
+      ),
+      'invalid_credentials' => const AuthException(
+        'Invalid login credentials',
+        statusCode: '400',
+        code: 'invalid_credentials',
+      ),
+      _ => AuthException(
+        'Could not complete sign in.',
+        statusCode: '${error.status}',
+      ),
+    };
   }
 }
 

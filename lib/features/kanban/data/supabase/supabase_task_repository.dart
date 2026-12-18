@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
@@ -45,7 +46,8 @@ class SupabaseTaskRepository implements TaskRepository {
     required String boardId,
     required String title,
     String? description,
-    required String status,
+    String? stageId,
+    String? status,
     String itemType = KanbanItemType.defaultValue,
     String priority = TaskPriority.defaultValue,
     String? assigneeId,
@@ -63,7 +65,9 @@ class SupabaseTaskRepository implements TaskRepository {
       'board_id': boardId,
       'title': _names.format(title),
       'description': _blankToNull(description),
-      'status': status,
+      if (stageId != null) 'stage_id': stageId,
+      if (stageId == null && status != null && status.trim().isNotEmpty)
+        'status': status,
       'item_type': KanbanItemType.normalize(itemType),
       'priority': TaskPriority.normalize(priority),
       'task_tags': TaskTags.normalize(tags),
@@ -83,18 +87,8 @@ class SupabaseTaskRepository implements TaskRepository {
   }
 
   @override
-  Future<void> moveTask({
-    required String taskId,
-    required String status,
-    int? sortOrder,
-  }) {
-    return _client
-        .from('tasks')
-        .update({
-          'status': status,
-          if (sortOrder != null) 'sort_order': sortOrder,
-        })
-        .eq('id', taskId);
+  Future<void> moveTask({required String taskId, required String stageId}) {
+    return _client.from('tasks').update({'stage_id': stageId}).eq('id', taskId);
   }
 
   @override
@@ -189,6 +183,40 @@ class SupabaseTaskRepository implements TaskRepository {
       ),
     );
     return storage.getPublicUrl(path);
+  }
+
+  @override
+  Future<String> attachmentDisplayUrl(
+    String attachmentUrl, {
+    Duration validFor = const Duration(hours: 1),
+  }) async {
+    final path = attachmentPath(attachmentUrl);
+    if (path == null) return attachmentUrl;
+    return _client.storage
+        .from(_attachmentBucket)
+        .createSignedUrl(path, validFor.inSeconds);
+  }
+
+  /// The storage path inside the attachments bucket, if [url] points there.
+  /// Accepts the public, authenticated and signed URL forms.
+  @visibleForTesting
+  static String? attachmentPath(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    // /storage/v1/object[/public|/authenticated|/sign]/<bucket>/<path>
+    final segments = uri.pathSegments;
+    final bucketIndex = segments.indexOf(_attachmentBucket);
+    if (segments.length < 5 ||
+        segments[0] != 'storage' ||
+        segments[1] != 'v1' ||
+        segments[2] != 'object' ||
+        bucketIndex < 3 ||
+        bucketIndex > 4 ||
+        bucketIndex == segments.length - 1) {
+      return null;
+    }
+    final path = segments.sublist(bucketIndex + 1).join('/');
+    return path.isEmpty ? null : path;
   }
 
   @override

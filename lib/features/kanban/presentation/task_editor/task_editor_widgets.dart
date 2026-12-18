@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../attachments/attachment_image.dart';
 import '../task_details/task_details_widgets.dart' show TaskOutlineLabel;
 
 class TaskAttachmentsEditor extends StatelessWidget {
@@ -137,8 +138,8 @@ class _AttachmentPreview extends StatelessWidget {
             onTap: () => _showAttachmentImage(context, url),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                url,
+              child: AttachmentImage(
+                url: url,
                 width: 96,
                 height: 96,
                 fit: BoxFit.cover,
@@ -187,8 +188,8 @@ void _showAttachmentImage(BuildContext context, String url) {
                   minScale: 0.5,
                   maxScale: 5,
                   child: Center(
-                    child: Image.network(
-                      url,
+                    child: AttachmentImage(
+                      url: url,
                       fit: BoxFit.contain,
                       errorBuilder:
                           (context, error, stackTrace) => const Icon(

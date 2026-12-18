@@ -76,13 +76,14 @@ production, and CI fails if an access rule regresses.
 | Rate limiting | None. A leaked key or a looping agent can exhaust the API and the Supabase quota. | Per-key limits (for example 60 writes and 300 reads a minute), `429` with `Retry-After`, and per-IP limits on failed authentication. |
 | Key expiry | `api_keys` has `revoked_at` but no `expires_at`. | Optional expiry chosen at creation (30 days, 90 days, never); show "expires in…" in Settings; reject expired keys. |
 | Permissions | `read` or `read` + `write`; a write key can also delete. | Finer scopes: `items:read`, `items:write`, `items:delete`, `comments:write`. Make "limit to one board" prominent when creating a key. |
-| Attachments | The `task-attachments` bucket is public; anyone with a URL can open a file. | Private bucket, short-lived signed URLs. |
+| Attachments | **Done** (migration `20261219000000`): the bucket is private, the app and APIs use one-hour signed links. | — |
+| Username sign-in | **Done:** the `username-sign-in` Edge Function signs in without returning the email and limits failed attempts. | — |
 | Activity log | Only `last_used_at`. | Log each request (key, route, status, IP, time); show recent activity per key in Settings; optionally email on use from a new IP. |
 | Duplicate implementations | PHP and Node repeat the same access checks, so a fix to one can miss the other. | Resolved by step 4: one API on top of database functions. |
 | Hardening | — | Request body size limits, a CORS allow-list of our own domains, security headers in `.htaccess`, and CI or GitHub secret scanning for committed `ngn_live_` keys. |
 
-**First four to do:** rate limiting, key expiry, the activity log and private
-attachments. Together they cover most of the damage a leaked key could do.
+**Next three to do:** rate limiting, key expiry and the activity log
+(private attachments are done). Together they cover most of the damage a leaked key could do.
 
 ## 4. Architecture: one source of truth
 
@@ -115,14 +116,26 @@ MCP server ──┘        (one source of truth, tested with pgTAP)
   if hosting must stay on cPanel. Retire the other implementation.
 
 **Done when:** an item created from the app, the API and the MCP server goes
-through the same database function, and only one API implementation remains.
+through the same database rules, and only one API implementation remains.
 
-**Progress:** migration `20261218000000_board_and_item_integrity.sql` moves
-the first rules: item numbers (stored, never reused), board creation with its
-owner and stages, stage create/rename/reorder/delete as single transactions,
-case-insensitive unique stage names and reaction toggling. The app and the
-MCP server's signed-in mode use them. Next: item creation and moves, then
-`tasks.stage_id` so items stop pointing at stages by name.
+**Progress:**
+
+- Migration `20261218000000_board_and_item_integrity.sql` moved the first
+  rules: item numbers (stored, never reused), board creation with its owner
+  and stages, stage create/rename/reorder/delete as single transactions,
+  case-insensitive unique stage names and reaction toggling.
+- **Done:** migration `20261220000000_items_by_stage_id.sql` points items at
+  stages by id and enforces the item rules (stage on the same board, parent
+  on the same board without loops, no moves between boards, title clean-up)
+  in a trigger on `tasks`. A trigger rather than functions the clients call,
+  because the REST APIs and the MCP server write with the service role and
+  bypass RLS: this way every writer, old app versions included, gets the
+  same rules. Both REST APIs dropped their own copies of these checks and
+  their "To Do" defaults.
+
+Next: drop `tasks.status` once no client writes it, then one REST API. With
+the rules in the database, the PHP and Node APIs are thin enough to replace
+with one Edge Function.
 
 ## 5. API usage and developer experience
 

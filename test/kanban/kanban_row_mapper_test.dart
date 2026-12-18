@@ -11,6 +11,7 @@ Map<String, dynamic> _taskRow([Map<String, dynamic> overrides = const {}]) => {
   'title': 'Sign in with Google',
   'description': null,
   'status': 'Doing',
+  'stage_id': 's2',
   'priority': 'high',
   'sort_order': 3,
   'created_at': '2026-12-01T10:00:00Z',
@@ -34,6 +35,8 @@ void main() {
       final task = KanbanRowMapper.task(_taskRow());
 
       expect(task.itemNumber, 12);
+      expect(task.status, 'Doing');
+      expect(task.stageId, 's2');
       expect(task.itemType, KanbanItemType.story);
       expect(task.priority, TaskPriority.high);
       expect(task.parentTaskId, 'e1');

@@ -55,8 +55,16 @@ You can pass the key in either of the following headers:
 
 The API supports both **Pre-save** (uploading an image before creating a story/task) and **Post-save** (uploading an image directly into an existing task).
 
+**Attachments are private.** An attachment `url` identifies a file and is what
+you store on an item, but it does not open the file. To view or download a
+file, use a `download_url`: a signed link that works for one hour
+(`download_url_expires_in`, in seconds). Uploads return one, and
+`GET /api/v1/items/:itemId/attachments` (section 3.3) returns fresh ones for
+every attachment on an item. Accepted types: PNG, JPEG, GIF and WebP, up to
+10 MB.
+
 ### 3.1 Pre-save Image Upload (Recommended for Web Forms)
-When building a contact form or issue submission widget, you can upload the image first to receive a permanent public hosted URL, and then include that URL in the story's `attachments` list.
+When building a contact form or issue submission widget, you can upload the image first to receive its attachment URL, and then include that URL in the story's `attachments` list.
 
 **Endpoint:** `POST /api/v1/boards/:boardId/uploads`
 
@@ -85,7 +93,9 @@ Content-Type: image/png
 **Response:**
 ```json
 {
-  "url": "https://hirwocyixlhjlsrlygiz.supabase.co/storage/v1/object/public/task-attachments/11111111-2222-3333-4444-555555555555/temp-upload/4a1f...screenshot.png",
+  "url": "https://hirwocyixlhjlsrlygiz.supabase.co/storage/v1/object/public/task-attachments/11111111-2222-3333-4444-555555555555/pre_uploads/4a1f....png",
+  "download_url": "https://hirwocyixlhjlsrlygiz.supabase.co/storage/v1/object/sign/task-attachments/11111111-2222-3333-4444-555555555555/pre_uploads/4a1f....png?token=...",
+  "download_url_expires_in": 3600,
   "fileName": "screenshot.png",
   "mimeType": "image/png",
   "size": 18452
@@ -115,15 +125,55 @@ Content-Type: application/json
 ```json
 {
   "url": "https://hirwocyixlhjlsrlygiz.supabase.co/storage/v1/object/public/task-attachments/...",
+  "download_url": "https://hirwocyixlhjlsrlygiz.supabase.co/storage/v1/object/sign/task-attachments/...?token=...",
+  "download_url_expires_in": 3600,
+  "item": { "...": "..." }
+}
+```
+
+---
+
+### 3.3 Get Links to an Item's Attachments
+
+**Endpoint:** `GET /api/v1/items/:itemId/attachments`
+
+Returns a signed `download_url` for each attachment. Links to outside sites
+are returned unchanged; a stored file from another board gets
+`"download_url": null`.
+
+```json
+{
   "attachments": [
-    "https://hirwocyixlhjlsrlygiz.supabase.co/storage/v1/object/public/task-attachments/..."
-  ]
+    {
+      "url": "https://hirwocyixlhjlsrlygiz.supabase.co/storage/v1/object/public/task-attachments/...",
+      "download_url": "https://hirwocyixlhjlsrlygiz.supabase.co/storage/v1/object/sign/task-attachments/...?token=..."
+    }
+  ],
+  "count": 1,
+  "download_url_expires_in": 3600
 }
 ```
 
 ---
 
 ## 4. Stories & Tasks Endpoints
+
+**Stages.** Every item is in one of its board's stages (columns). When you
+create or move an item, give either:
+
+- `stage_id`: a stage id from `GET /api/v1/boards/:boardId` (`board.stages`), or
+- `status`: a stage name, such as `"In Progress"` (case and extra spaces are
+  ignored).
+
+With neither, a new item goes into the board's first stage. Responses carry
+both `stage_id` and `status` (the stage's current name).
+
+**Rules checked for every item**, whichever client sends it. A request that
+breaks one gets `400` with a message saying what was wrong:
+
+- the stage must be on the item's board (`There is no stage named "Todo" on this board.`);
+- `parent_task_id` must be an item on the same board, and not the item itself or one of its children;
+- items cannot move to another board.
 
 ### 4.1 Create a Story
 **Endpoint:** `POST /api/v1/boards/:boardId/stories`
@@ -158,7 +208,8 @@ curl -X POST "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/stories" \
     "title": "Stripe Checkout Integration",
     "description": "Allow customers to pay via Apple Pay and credit card.",
     "item_type": "story",
-    "status": "todo",
+    "stage_id": "5d0c2f9e-...",
+    "status": "To Do",
     "priority": "medium",
     "story_points": 5,
     "acceptance_criteria": [
@@ -198,7 +249,7 @@ curl -X POST "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/stories" \
   "description": "Occurs when customer cancels 3D Secure modal",
   "item_type": "task",
   "parent_task_id": "c1f7a28e-87a3-48b4-8e10-c4193b2a0fb2",
-  "status": "in_progress",
+  "status": "In Progress",
   "priority": "high",
   "attachments": []
 }
@@ -213,7 +264,7 @@ curl -X POST "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/stories" \
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `item_type` | `string` | Filter by `story`, `task`, or `epic`. |
-| `status` | `string` | Filter by status (`todo`, `in_progress`, `done`). |
+| `status` | `string` | Filter by stage name, exactly as the board shows it (e.g. `In Progress`). |
 | `priority` | `string` | Filter by `low`, `medium`, `high`, `urgent`. |
 | `parent_task_id` | `string` | List subtasks belonging to a specific story. |
 | `search` | `string` | Case-insensitive substring match on title/description. |
@@ -222,7 +273,7 @@ curl -X POST "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/stories" \
 
 **Example:**
 ```bash
-curl "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/items?item_type=story&status=todo" \
+curl "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/items?item_type=story&status=To%20Do" \
   -H "Authorization: Bearer ngn_live_..."
 ```
 
@@ -242,7 +293,7 @@ Returns full item details, along with its child tasks and recent comments.
     "item_type": "story",
     "attachments": [ "..." ],
     "child_tasks": [
-      { "id": "...", "title": "Configure Stripe webhooks", "status": "todo" }
+      { "id": "...", "title": "Configure Stripe webhooks", "status": "To Do" }
     ],
     "comments": [
       { "id": "...", "content": "Sandbox keys tested successfully." }
@@ -256,14 +307,14 @@ Returns full item details, along with its child tasks and recent comments.
 ### 4.5 Update an Item
 **Endpoint:** `PATCH /api/v1/items/:itemId`
 
-Supports partial updates to title, description, status, stage_id, story_points, acceptance_criteria, priority, attachments, and assignee.
+Supports partial updates to title, description, `stage_id` or `status` (moves the item; see "Stages" above), story_points, acceptance_criteria, priority, attachments, and assignee.
 
 ```bash
 curl -X PATCH "http://localhost:3000/api/v1/items/ITEM_ID" \
   -H "Authorization: Bearer ngn_live_..." \
   -H "Content-Type: application/json" \
   -d '{
-    "status": "done",
+    "status": "Done",
     "story_points": 8
   }'
 ```
