@@ -1,8 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
-import 'google_drive_metadata_service.dart';
 import '../domain/drive_file_link.dart';
+import 'google_drive_metadata_service.dart';
 
 class SupabaseDriveLinkRepository {
   SupabaseDriveLinkRepository(

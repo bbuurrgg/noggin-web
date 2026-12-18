@@ -1,6 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// Where Supabase auth emails (password reset, sign-up confirmation) send the
+/// user back to. Without this, Supabase falls back to the project's Site URL
+/// (`http://localhost:3000` by default).
+///
+/// This URL must be listed under
+/// Supabase Dashboard → Authentication → URL Configuration → Redirect URLs.
+const authRedirectUrl = 'https://cranesofttechnologies.com/noggin/';
+
+/// True after the user opens a password-reset link, until they set a new
+/// password (or sign out).
+final passwordRecoveryProvider = StateProvider<bool>((ref) => false);
+
 final supabaseClientProvider = Provider<SupabaseClient>((ref) {
   return Supabase.instance.client;
 });

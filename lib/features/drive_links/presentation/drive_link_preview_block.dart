@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/widgets/app_markdown_text.dart';
 import '../data/google_drive_url_parser.dart';
 import '../domain/drive_file_link.dart';
 
@@ -48,14 +49,18 @@ class DriveLinkPreviewBlock extends StatelessWidget {
       crossAxisAlignment:
           alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
-        if (visibleText.isNotEmpty || showEmpty)
-          LinkifiedText(
-            text: visibleText.isEmpty ? emptyText! : visibleText,
+        if (visibleText.isNotEmpty)
+          AppMarkdownText(
+            data: visibleText,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(height: 1.5),
+          )
+        else if (showEmpty)
+          Text(
+            emptyText!,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color:
-                  visibleText.isEmpty
-                      ? Theme.of(context).colorScheme.onSurfaceVariant
-                      : null,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
               height: 1.45,
             ),
             textAlign: alignEnd ? TextAlign.end : TextAlign.start,
@@ -171,7 +176,7 @@ class DriveFileLinkChip extends StatelessWidget {
       backgroundColor: color.withValues(alpha: 0.08),
       labelStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
         color: color,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w600,
       ),
       onPressed: () => _open(link.url),
     );

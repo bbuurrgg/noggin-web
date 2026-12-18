@@ -1,5 +1,9 @@
 # Noggin
 
+> Architecture, security model, release steps and roadmap: [docs/ENGINEERING.md](docs/ENGINEERING.md).
+>
+> Plan for the API, security and architecture work: [docs/DEC2026-direction.md](docs/DEC2026-direction.md).
+
 Offline-AI-assisted kanban scaffold built with Flutter, Material 3, Riverpod code generation, Drift, PowerSync, Supabase, and `speech_to_text`.
 
 ## `lib/` Structure

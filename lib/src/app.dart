@@ -2,11 +2,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthChangeEvent;
 
 import '../core/theme/app_theme.dart';
 import '../core/theme/theme_mode_controller.dart';
 import '../features/auth/data/auth_providers.dart';
 import '../features/auth/presentation/auth_screen.dart';
+import '../features/auth/presentation/update_password_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
 
 const _enableInAppDevTools = bool.fromEnvironment('ENABLE_IN_APP_DEV_TOOLS');
@@ -31,6 +33,15 @@ class _CraneTaskAppState extends ConsumerState<CraneTaskApp> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(authStateProvider, (_, next) {
+      final event = next.valueOrNull?.event;
+      if (event == AuthChangeEvent.passwordRecovery) {
+        ref.read(passwordRecoveryProvider.notifier).state = true;
+      } else if (event == AuthChangeEvent.signedOut) {
+        ref.read(passwordRecoveryProvider.notifier).state = false;
+      }
+    });
+    final isRecoveringPassword = ref.watch(passwordRecoveryProvider);
     final authUserId = ref.watch(
       authStateProvider.select(
         (authState) => authState.when<AsyncValue<String?>>(
@@ -75,7 +86,11 @@ class _CraneTaskAppState extends ConsumerState<CraneTaskApp> {
       home: authUserId.when(
         data:
             (userId) =>
-                userId == null ? const AuthScreen() : const DashboardScreen(),
+                userId == null
+                    ? const AuthScreen()
+                    : isRecoveringPassword
+                    ? const UpdatePasswordScreen()
+                    : const DashboardScreen(),
         loading: () => const _SplashScreen(),
         error: (error, _) => _AuthErrorScreen(message: '$error'),
       ),
@@ -142,15 +157,8 @@ class _DebugDevToolsOverlay extends StatelessWidget {
                     DecoratedBox(
                       decoration: BoxDecoration(
                         color: colorScheme.surface,
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: colorScheme.outlineVariant),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x26000000),
-                            blurRadius: 18,
-                            offset: Offset(0, 8),
-                          ),
-                        ],
                       ),
                       child: Padding(
                         padding: const EdgeInsets.all(10),
@@ -161,7 +169,7 @@ class _DebugDevToolsOverlay extends StatelessWidget {
                             Text(
                               'Dev tools',
                               style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(fontWeight: FontWeight.w800),
+                                  ?.copyWith(fontWeight: FontWeight.w600),
                             ),
                             const SizedBox(height: 8),
                             FilterChip(

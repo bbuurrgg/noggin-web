@@ -1,0 +1,133 @@
+import 'package:crane_task/features/auth/data/auth_providers.dart';
+import 'package:crane_task/features/drive_links/data/drive_link_providers.dart';
+import 'package:crane_task/features/drive_links/domain/drive_file_link.dart';
+import 'package:crane_task/features/kanban/data/kanban_providers.dart';
+import 'package:crane_task/features/kanban/domain/kanban_repository.dart';
+import 'package:crane_task/features/kanban/domain/kanban_task.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final testNow = DateTime.utc(2026, 11, 9, 12);
+
+KanbanTask buildTestTask({
+  String id = 'task-1',
+  String boardId = 'board-1',
+  String title = 'Write release notes',
+  String? description,
+  String status = 'To Do',
+  String itemType = KanbanItemType.task,
+  String priority = TaskPriority.medium,
+  String? parentTaskId,
+  int? itemNumber = 7,
+  List<String> tags = const [],
+}) {
+  return KanbanTask(
+    id: id,
+    boardId: boardId,
+    title: title,
+    description: description,
+    status: status,
+    priority: priority,
+    sortOrder: 0,
+    createdAt: testNow,
+    updatedAt: testNow,
+    itemNumber: itemNumber,
+    itemType: itemType,
+    parentTaskId: parentTaskId,
+    tags: tags,
+  );
+}
+
+List<KanbanStage> buildTestStages({String boardId = 'board-1'}) => [
+  KanbanStage(id: 's1', boardId: boardId, name: 'To Do', sortOrder: 0),
+  KanbanStage(id: 's2', boardId: boardId, name: 'Doing', sortOrder: 1),
+  KanbanStage(id: 's3', boardId: boardId, name: 'Done', sortOrder: 2),
+];
+
+/// In-memory [KanbanRepository] for widget tests. Read methods return the
+/// seeded data; the few writes the screens fire on open are recorded in
+/// [calls]. Anything else throws, so a test fails loudly if a widget starts
+/// using a method the fake does not support.
+class FakeKanbanRepository implements KanbanRepository {
+  FakeKanbanRepository({
+    this.boards = const [],
+    this.tasks = const [],
+    List<KanbanStage>? stages,
+    this.members = const [],
+    this.comments = const [],
+  }) : stages = stages ?? buildTestStages();
+
+  final List<KanbanBoard> boards;
+  final List<KanbanTask> tasks;
+  final List<KanbanStage> stages;
+  final List<KanbanBoardMember> members;
+  final List<KanbanTaskComment> comments;
+  final List<String> calls = [];
+
+  @override
+  Stream<List<KanbanBoard>> watchBoards() => Stream.value(boards);
+
+  @override
+  Stream<List<KanbanTask>> watchTasks(String boardId) =>
+      Stream.value(tasks.where((task) => task.boardId == boardId).toList());
+
+  @override
+  Stream<List<KanbanStage>> watchStages(String boardId) =>
+      Stream.value(stages.where((stage) => stage.boardId == boardId).toList());
+
+  @override
+  Future<List<KanbanBoardMember>> listBoardMembers(String boardId) async =>
+      members;
+
+  @override
+  Stream<List<KanbanTaskComment>> watchTaskComments(String taskId) =>
+      Stream.value(comments.where((c) => c.taskId == taskId).toList());
+
+  @override
+  Stream<List<KanbanNotification>> watchNotifications() =>
+      Stream.value(const []);
+
+  @override
+  Future<void> markNotificationsRead({
+    String? boardId,
+    String? taskId,
+    String? notificationType,
+  }) async {
+    calls.add('markNotificationsRead:$boardId:$taskId');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('FakeKanbanRepository.${invocation.memberName}');
+}
+
+/// Provider overrides that keep widgets away from Supabase.
+List<Override> testOverrides(FakeKanbanRepository repository) => [
+  kanbanRepositoryProvider.overrideWithValue(repository),
+  currentUserProvider.overrideWithValue(null),
+  currentUserIdProvider.overrideWithValue(null),
+  driveLinksForTaskProvider.overrideWith(
+    (ref, taskId) => Stream.value(const <DriveFileLink>[]),
+  ),
+];
+
+/// Pumps [child] inside a [ProviderScope] and a [MaterialApp] at a desktop
+/// size, so wide layouts are exercised.
+Future<void> pumpTestApp(
+  WidgetTester tester,
+  Widget child, {
+  required FakeKanbanRepository repository,
+  Size size = const Size(1400, 1000),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: testOverrides(repository),
+      child: MaterialApp(home: Scaffold(body: child)),
+    ),
+  );
+  await tester.pumpAndSettle();
+}

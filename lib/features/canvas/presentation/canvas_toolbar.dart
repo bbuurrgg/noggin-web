@@ -10,6 +10,7 @@ class _CanvasToolbar extends StatelessWidget {
     required this.onAddNote,
     required this.onAddText,
     required this.onClearDrawings,
+    this.viewSwitcher,
   });
 
   final _CanvasTool tool;
@@ -20,6 +21,7 @@ class _CanvasToolbar extends StatelessWidget {
   final VoidCallback onAddNote;
   final VoidCallback onAddText;
   final VoidCallback onClearDrawings;
+  final Widget? viewSwitcher;
 
   @override
   Widget build(BuildContext context) {
@@ -29,6 +31,10 @@ class _CanvasToolbar extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
         children: [
+          if (viewSwitcher != null) ...[
+            viewSwitcher!,
+            const SizedBox(width: 10),
+          ],
           SegmentedButton<_CanvasTool>(
             segments: const [
               ButtonSegment(

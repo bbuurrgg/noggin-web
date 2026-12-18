@@ -1,0 +1,24 @@
+RewriteEngine On
+RewriteBase /noggin/
+
+# Never serve server-side configuration files
+RewriteRule ^api\.config(\.example)?\.php$ - [F,L]
+
+# Pass Authorization header to PHP
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Route REST API calls to api.php
+RewriteRule ^api/v1/(.*)$ api.php [QSA,L]
+RewriteRule ^api/(.*)$ api.php [QSA,L]
+
+# If the requested file or directory does not exist, serve index.html for Flutter SPA
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]
+
+# Flutter's file names don't change between builds (even the icon font, which is
+# trimmed to the icons each build uses), so make browsers re-check every file on
+# each visit. Unchanged files still come from the cache after a quick 304 check.
+<IfModule mod_headers.c>
+  Header set Cache-Control "no-cache, must-revalidate"
+</IfModule>

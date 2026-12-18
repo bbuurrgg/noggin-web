@@ -5,6 +5,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/utils/friendly_error_message.dart';
 import '../data/auth_providers.dart';
 
+/// Set to `false` at any time to revert to the original login design.
+const bool _useTempDesign = true;
+
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
 
@@ -51,6 +54,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         await auth.signUp(
           email: identity,
           password: password,
+          emailRedirectTo: authRedirectUrl,
           data: {'username': username.toLowerCase(), 'display_name': username},
         );
       } else {
@@ -113,30 +117,34 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       labelText: 'Email',
                       filled: true,
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(8),
                         borderSide: BorderSide.none,
                       ),
                     ),
-                    onSubmitted: sending
-                        ? null
-                        : (_) async {
-                          final email = resetEmailController.text.trim();
-                          if (email.isEmpty) return;
-                          setDialogState(() => sending = true);
-                          try {
-                            await ref
-                                .read(supabaseClientProvider)
-                                .auth
-                                .resetPasswordForEmail(email);
-                            if (context.mounted) {
-                              Navigator.of(context).pop(true);
-                            }
-                          } catch (error) {
-                            if (context.mounted) {
-                              Navigator.of(context).pop(true);
-                            }
-                          }
-                        },
+                    onSubmitted:
+                        sending
+                            ? null
+                            : (_) async {
+                              final email = resetEmailController.text.trim();
+                              if (email.isEmpty) return;
+                              setDialogState(() => sending = true);
+                              try {
+                                await ref
+                                    .read(supabaseClientProvider)
+                                    .auth
+                                    .resetPasswordForEmail(
+                                      email,
+                                      redirectTo: authRedirectUrl,
+                                    );
+                                if (context.mounted) {
+                                  Navigator.of(context).pop(true);
+                                }
+                              } catch (error) {
+                                if (context.mounted) {
+                                  Navigator.of(context).pop(true);
+                                }
+                              }
+                            },
                   ),
                 ],
               ),
@@ -147,34 +155,39 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
-                  onPressed: sending
-                      ? null
-                      : () async {
-                        final email = resetEmailController.text.trim();
-                        if (email.isEmpty) return;
-                        setDialogState(() => sending = true);
-                        try {
-                          await ref
-                              .read(supabaseClientProvider)
-                              .auth
-                              .resetPasswordForEmail(email);
-                          if (context.mounted) {
-                            Navigator.of(context).pop(true);
-                          }
-                        } catch (error) {
-                          // Show success even on error to avoid leaking
-                          // whether the email exists.
-                          if (context.mounted) {
-                            Navigator.of(context).pop(true);
-                          }
-                        }
-                      },
-                  child: sending
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Send Reset Link'),
+                  onPressed:
+                      sending
+                          ? null
+                          : () async {
+                            final email = resetEmailController.text.trim();
+                            if (email.isEmpty) return;
+                            setDialogState(() => sending = true);
+                            try {
+                              await ref
+                                  .read(supabaseClientProvider)
+                                  .auth
+                                  .resetPasswordForEmail(
+                                    email,
+                                    redirectTo: authRedirectUrl,
+                                  );
+                              if (context.mounted) {
+                                Navigator.of(context).pop(true);
+                              }
+                            } catch (error) {
+                              // Show success even on error to avoid leaking
+                              // whether the email exists.
+                              if (context.mounted) {
+                                Navigator.of(context).pop(true);
+                              }
+                            }
+                          },
+                  child:
+                      sending
+                          ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                          : const Text('Send Reset Link'),
                 ),
               ],
             );
@@ -213,13 +226,315 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: isError ? Colors.red.shade700 : Colors.black87,
+        backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_useTempDesign) {
+      return _buildTempDesign(context);
+    }
+    return _buildOriginal(context);
+  }
+
+  Widget _buildTempDesign(BuildContext context) {
+    const tempBgColor = Color(0xFFFCF3E2);
+    const tempRedColor = Color(0xFFC53627);
+
+    return Scaffold(
+      backgroundColor: tempBgColor,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Illustration Header
+                  if (!_isSignUp) ...[
+                    Image.asset(
+                      'images/login_temp_header.png',
+                      fit: BoxFit.contain,
+                    ),
+                  ] else ...[
+                    Image.asset(
+                      'images/login_temp_art.png',
+                      fit: BoxFit.contain,
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Text(
+                          'Create account',
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.black,
+                            letterSpacing: -0.5,
+                          ),
+                        ),
+                        const Spacer(),
+                        Image.asset(
+                          'images/login_temp_peek.png',
+                          height: 42,
+                          fit: BoxFit.contain,
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+
+                  // Username Field (Sign up only)
+                  if (_isSignUp) ...[
+                    const Text(
+                      'Username',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: _usernameController,
+                      keyboardType: TextInputType.text,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.username],
+                      style: const TextStyle(
+                        color: Colors.black,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: tempBgColor,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(
+                            color: Colors.black,
+                            width: 2,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(
+                            color: tempRedColor,
+                            width: 2.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+
+                  // Email Field
+                  Text(
+                    _isSignUp ? 'Email' : 'Email',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _emailController,
+                    keyboardType:
+                        _isSignUp
+                            ? TextInputType.emailAddress
+                            : TextInputType.text,
+                    textInputAction: TextInputAction.next,
+                    autofillHints:
+                        _isSignUp
+                            ? const [AutofillHints.email]
+                            : const [
+                              AutofillHints.username,
+                              AutofillHints.email,
+                            ],
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: tempBgColor,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: Colors.black,
+                          width: 2,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: tempRedColor,
+                          width: 2.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Password Field
+                  const Text(
+                    'Password',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: _passwordController,
+                    obscureText: !_passwordVisible,
+                    textInputAction: TextInputAction.done,
+                    autofillHints: const [AutofillHints.password],
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: tempBgColor,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: Colors.black,
+                          width: 2,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(
+                          color: tempRedColor,
+                          width: 2.5,
+                        ),
+                      ),
+                      suffixIcon: IconButton(
+                        tooltip:
+                            _passwordVisible
+                                ? 'Hide password'
+                                : 'Show password',
+                        icon: Icon(
+                          _passwordVisible
+                              ? Icons.visibility_off_rounded
+                              : Icons.visibility_rounded,
+                          color: Colors.black,
+                        ),
+                        onPressed:
+                            () => setState(
+                              () => _passwordVisible = !_passwordVisible,
+                            ),
+                      ),
+                    ),
+                    onSubmitted: (_) => _submit(),
+                  ),
+
+                  // Forgot Password Link
+                  if (!_isSignUp) ...[
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: InkWell(
+                        onTap: _submitting ? null : _showResetPasswordDialog,
+                        child: const Text(
+                          'Forgot password?',
+                          style: TextStyle(
+                            color: tempRedColor,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            decoration: TextDecoration.underline,
+                            decorationColor: tempRedColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+
+                  // Log in / Sign Up Button
+                  SizedBox(
+                    height: 52,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: tempRedColor,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _submitting ? null : _submit,
+                      child:
+                          _submitting
+                              ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.white,
+                                ),
+                              )
+                              : Text(
+                                _isSignUp ? 'Create account' : 'Log in',
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Toggle Sign Up / Sign In
+                  Center(
+                    child: TextButton(
+                      onPressed:
+                          _submitting
+                              ? null
+                              : () => setState(() => _isSignUp = !_isSignUp),
+                      child: Text(
+                        _isSignUp
+                            ? 'Already have an account? Log in'
+                            : "Don't have an account? Sign up",
+                        style: const TextStyle(
+                          color: Colors.black87,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOriginal(BuildContext context) {
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -250,7 +565,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         labelText: 'Username',
                         filled: true,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(8),
                           borderSide: BorderSide.none,
                         ),
                       ),
@@ -275,7 +590,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       labelText: _isSignUp ? 'Email' : 'Email or username',
                       filled: true,
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(8),
                         borderSide: BorderSide.none,
                       ),
                     ),
@@ -305,7 +620,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                       filled: true,
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(8),
                         borderSide: BorderSide.none,
                       ),
                     ),
@@ -331,9 +646,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed: _submitting
-                            ? null
-                            : _showResetPasswordDialog,
+                        onPressed:
+                            _submitting ? null : _showResetPasswordDialog,
                         child: const Text('Forgot password?'),
                       ),
                     ),

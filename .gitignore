@@ -43,3 +43,19 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local build caches and machine-specific files
+android/.gradle/
+android/local.properties
+node_modules/
+mcp-server/node_modules/
+
+# Secrets
+.env
+.env.*
+!.env.example
+web/api.config.php
+
+# Build output and machine-specific settings
+mcp-server/dist/
+.vscode/

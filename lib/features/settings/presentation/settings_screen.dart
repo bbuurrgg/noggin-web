@@ -1,6 +1,6 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/config/google_drive_config.dart';
@@ -9,6 +9,8 @@ import '../../../core/utils/avatar_image_cache.dart';
 import '../../../core/utils/friendly_error_message.dart';
 import '../../auth/data/auth_providers.dart';
 import '../../kanban/data/kanban_providers.dart';
+import 'ai_agent_integration_section.dart';
+import 'api_keys_section.dart';
 
 final currentUserProfileProvider = FutureProvider.autoDispose<UserProfile?>((
   ref,
@@ -22,7 +24,9 @@ final currentUserProfileProvider = FutureProvider.autoDispose<UserProfile?>((
       await ref
           .watch(supabaseClientProvider)
           .from('user_profiles')
-          .select('user_id, username, display_name, avatar_url')
+          .select(
+            'user_id, username, display_name, avatar_url, is_super_admin, system_role',
+          )
           .eq('user_id', user.id)
           .maybeSingle();
 
@@ -39,19 +43,30 @@ class UserProfile {
     required this.username,
     required this.displayName,
     this.avatarUrl,
+    this.isSuperAdmin = false,
+    this.systemRole = 'member',
   });
 
   final String userId;
   final String username;
   final String displayName;
   final String? avatarUrl;
+  final bool isSuperAdmin;
+  final String systemRole;
+
+  bool get isElevatedAdmin =>
+      isSuperAdmin || systemRole == 'super_admin' || systemRole == 'admin';
 
   factory UserProfile.fromRow(Map<String, dynamic> row) {
+    final role = (row['system_role'] as String? ?? 'member').toLowerCase();
+    final isSuper = (row['is_super_admin'] as bool?) ?? (role == 'super_admin');
     return UserProfile(
       userId: row['user_id'] as String,
       username: row['username'] as String? ?? '',
       displayName: row['display_name'] as String? ?? '',
       avatarUrl: row['avatar_url'] as String?,
+      isSuperAdmin: isSuper,
+      systemRole: role,
     );
   }
 }
@@ -242,6 +257,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 24),
+            const _SettingsSection(
+              title: 'AI & IDE Agent Integration',
+              children: [AiAgentIntegrationSection()],
+            ),
+            const SizedBox(height: 24),
+            const _SettingsSection(
+              title: 'API Keys & Developers',
+              children: [ApiKeysSection()],
             ),
           ],
         ),
@@ -439,7 +464,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(_googleDriveConnectionError(error)),
-          backgroundColor: Colors.red.shade700,
+          backgroundColor: Theme.of(context).colorScheme.error,
         ),
       );
     } finally {
@@ -460,7 +485,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: isError ? Colors.red.shade700 : Colors.black87,
+        backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
       ),
     );
   }
@@ -539,7 +564,7 @@ class _ProfileForm extends StatelessWidget {
                     Text(
                       email,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -617,7 +642,7 @@ class _SettingsSection extends StatelessWidget {
             title,
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ),
@@ -672,7 +697,7 @@ class _SettingsTile extends StatelessWidget {
                   Text(
                     title,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -743,14 +768,14 @@ class _StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
         label,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
           color: color,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

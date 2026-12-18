@@ -83,7 +83,7 @@ List<Offset> _pointsFromMetadata(Object? value) {
   }
 
   return value
-      .whereType<Map>()
+      .whereType<Map<dynamic, dynamic>>()
       .map((point) {
         final x = point['x'];
         final y = point['y'];

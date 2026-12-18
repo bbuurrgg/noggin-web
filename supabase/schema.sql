@@ -77,6 +77,15 @@ begin
   ) then
     alter table public.notifications rename column project_id to board_id;
   end if;
+
+  if exists (
+    select 1 from information_schema.tables
+    where table_schema = 'public' and table_name = 'tasks'
+  ) then
+    alter table public.tasks drop constraint if exists tasks_item_type_check;
+    alter table public.tasks add constraint tasks_item_type_check
+      check (item_type in ('task', 'story', 'epic', 'bug'));
+  end if;
 end;
 $$;
 
@@ -153,9 +162,15 @@ create table if not exists public.user_profiles (
     check (username ~ '^[a-z0-9_]{3,24}$'),
   display_name text not null check (char_length(display_name) between 1 and 80),
   avatar_url text,
+  is_super_admin boolean not null default false,
+  system_role text not null default 'member'
+    check (system_role in ('super_admin', 'admin', 'member')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.user_profiles add column if not exists is_super_admin boolean not null default false;
+alter table public.user_profiles add column if not exists system_role text not null default 'member';
 
 create table if not exists public.board_members (
   id uuid primary key default gen_random_uuid(),
@@ -193,11 +208,16 @@ create table if not exists public.tasks (
   assignee_id uuid references auth.users(id) on delete set null,
   created_by uuid references auth.users(id) on delete set null,
   updated_by uuid references auth.users(id) on delete set null,
+  parent_task_id uuid references public.tasks(id) on delete set null,
+  item_type text not null default 'task'
+    check (item_type in ('task', 'story', 'epic', 'bug')),
   title text not null check (char_length(title) between 1 and 160),
   description text,
   status text not null,
   priority text not null default 'medium'
     check (priority in ('low', 'medium', 'high', 'urgent')),
+  story_points integer,
+  acceptance_criteria jsonb not null default '[]'::jsonb,
   task_tags text[] not null default '{}',
   sort_order integer not null default 0,
   due_at timestamptz,
@@ -326,6 +346,13 @@ alter table public.tasks add column if not exists created_by uuid references aut
 alter table public.tasks add column if not exists updated_by uuid references auth.users(id) on delete set null;
 alter table public.tasks add column if not exists due_at timestamptz;
 alter table public.tasks add column if not exists attachment_urls text[] not null default '{}';
+alter table public.tasks drop constraint if exists tasks_item_type_check;
+alter table public.tasks add column if not exists item_type text not null default 'task';
+alter table public.tasks add constraint tasks_item_type_check
+  check (item_type in ('task', 'story'));
+alter table public.tasks add column if not exists parent_task_id uuid references public.tasks(id) on delete set null;
+alter table public.tasks add column if not exists story_points integer;
+alter table public.tasks add column if not exists acceptance_criteria jsonb not null default '[]'::jsonb;
 alter table public.board_messages add column if not exists reply_to_message_id uuid references public.board_messages(id) on delete set null;
 alter table public.board_canvas_items add column if not exists created_by uuid references auth.users(id) on delete set null;
 alter table public.board_canvas_items add column if not exists updated_by uuid references auth.users(id) on delete set null;
@@ -461,6 +488,7 @@ create index if not exists stages_board_id_idx on public.stages(board_id);
 create unique index if not exists stages_board_id_name_unique_idx
   on public.stages(board_id, lower(btrim(name)));
 create index if not exists tasks_board_id_idx on public.tasks(board_id);
+create index if not exists tasks_parent_task_id_idx on public.tasks(parent_task_id);
 create index if not exists tasks_assignee_id_idx on public.tasks(assignee_id);
 create index if not exists tasks_due_at_idx on public.tasks(due_at);
 create index if not exists tasks_task_tags_idx on public.tasks using gin(task_tags);
@@ -1114,6 +1142,21 @@ create publication powersync for table
   public.drive_file_links,
   public.board_canvas_items;
 
+create or replace function public.is_super_admin(user_uuid uuid default auth.uid())
+returns boolean
+language sql
+security definer
+set search_path = public, auth
+stable
+as $$
+  select exists (
+    select 1
+    from public.user_profiles
+    where user_id = coalesce(user_uuid, auth.uid())
+      and (is_super_admin = true or system_role = 'super_admin')
+  );
+$$;
+
 create or replace function public.can_access_board(target_board_id uuid)
 returns boolean
 language sql
@@ -1126,7 +1169,11 @@ as $$
     from public.boards p
     left join public.board_members pm on pm.board_id = p.id
     where p.id = target_board_id
-      and (p.owner_id = auth.uid() or pm.user_id = auth.uid())
+      and (
+        p.owner_id = auth.uid()
+        or pm.user_id = auth.uid()
+        or public.is_super_admin()
+      )
   );
 $$;
 
@@ -1145,8 +1192,132 @@ as $$
       and (
         p.owner_id = auth.uid()
         or (pm.user_id = auth.uid() and pm.role in ('owner', 'editor'))
+        or public.is_super_admin()
       )
   );
+$$;
+
+drop function if exists public.list_system_users();
+create or replace function public.list_system_users()
+returns table (
+  user_id uuid,
+  email text,
+  username text,
+  display_name text,
+  avatar_url text,
+  is_super_admin boolean,
+  system_role text,
+  created_at timestamptz,
+  board_count bigint
+)
+language sql
+security definer
+set search_path = public, auth
+stable
+as $$
+  select
+    u.id as user_id,
+    u.email::text as email,
+    coalesce(up.username, '') as username,
+    coalesce(up.display_name, split_part(u.email::text, '@', 1)) as display_name,
+    up.avatar_url,
+    coalesce(up.is_super_admin, false) as is_super_admin,
+    coalesce(up.system_role, 'member') as system_role,
+    coalesce(up.created_at, u.created_at) as created_at,
+    (
+      select count(distinct b.id)
+      from public.boards b
+      left join public.board_members bm on bm.board_id = b.id
+      where b.owner_id = u.id or bm.user_id = u.id
+    ) as board_count
+  from auth.users u
+  left join public.user_profiles up on up.user_id = u.id
+  order by
+    coalesce(up.is_super_admin, false) desc,
+    up.created_at desc nulls last,
+    u.email asc;
+$$;
+
+drop function if exists public.update_user_system_role(uuid, text, boolean);
+create or replace function public.update_user_system_role(
+  target_user_id uuid,
+  new_role text,
+  new_is_super_admin boolean default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  is_super boolean;
+begin
+  if not public.is_super_admin() then
+    raise exception 'Access denied: Super Admin privileges required.';
+  end if;
+
+  if new_role not in ('super_admin', 'admin', 'member') then
+    raise exception 'Invalid system role: %', new_role;
+  end if;
+
+  is_super := coalesce(new_is_super_admin, new_role = 'super_admin');
+
+  update public.user_profiles
+  set
+    system_role = new_role,
+    is_super_admin = is_super,
+    updated_at = now()
+  where user_id = target_user_id;
+end;
+$$;
+
+drop function if exists public.list_all_system_boards();
+create or replace function public.list_all_system_boards()
+returns table (
+  id uuid,
+  name text,
+  board_type text,
+  owner_id uuid,
+  owner_email text,
+  owner_display_name text,
+  owner_username text,
+  created_at timestamptz,
+  updated_at timestamptz,
+  member_count bigint,
+  task_count bigint
+)
+language sql
+security definer
+set search_path = public, auth
+stable
+as $$
+  select
+    b.id,
+    b.name,
+    b.board_type,
+    b.owner_id,
+    coalesce(u.email::text, '') as owner_email,
+    coalesce(up.display_name, split_part(u.email::text, '@', 1), 'Owner') as owner_display_name,
+    coalesce(up.username, '') as owner_username,
+    b.created_at,
+    b.updated_at,
+    (
+      select count(distinct m.user_id)
+      from (
+        select b.owner_id as user_id where b.owner_id is not null
+        union
+        select bm.user_id from public.board_members bm where bm.board_id = b.id
+      ) m
+    ) as member_count,
+    (
+      select count(t.id)
+      from public.tasks t
+      where t.board_id = b.id
+    ) as task_count
+  from public.boards b
+  left join auth.users u on u.id = b.owner_id
+  left join public.user_profiles up on up.user_id = b.owner_id
+  order by b.created_at desc;
 $$;
 
 drop function if exists public.list_board_members(uuid);
@@ -1445,9 +1616,9 @@ begin
     select 1
     from public.boards p
     where p.id = target_board_id
-      and p.owner_id = auth.uid()
+      and (p.owner_id = auth.uid() or public.is_super_admin())
   ) then
-    raise exception 'Only the board owner can delete this board.';
+    raise exception 'Only the board owner or a super admin can delete this board.';
   end if;
 
   delete from public.board_activity
@@ -1456,16 +1627,19 @@ begin
   delete from public.task_comments
   where board_id = target_board_id;
 
+  delete from public.board_message_reactions
+  where board_id = target_board_id;
+
   delete from public.board_messages
   where board_id = target_board_id;
 
   delete from public.board_canvas_items
   where board_id = target_board_id;
 
-  delete from public.board_invites
+  delete from public.drive_file_links
   where board_id = target_board_id;
 
-  delete from public.notifications
+  delete from public.board_invites
   where board_id = target_board_id;
 
   delete from public.board_members
@@ -1480,9 +1654,11 @@ begin
   delete from public.board_activity
   where board_id = target_board_id;
 
+  delete from public.notifications
+  where board_id = target_board_id;
+
   delete from public.boards
-  where id = target_board_id
-    and owner_id = auth.uid();
+  where id = target_board_id;
 end;
 $$;
 
@@ -1586,6 +1762,10 @@ begin
 end;
 $$;
 
+grant execute on function public.is_super_admin(uuid) to authenticated;
+grant execute on function public.list_system_users() to authenticated;
+grant execute on function public.update_user_system_role(uuid, text, boolean) to authenticated;
+grant execute on function public.list_all_system_boards() to authenticated;
 grant execute on function public.list_board_members(uuid) to authenticated;
 grant execute on function public.list_board_invites(uuid) to authenticated;
 grant execute on function public.invite_board_member_by_email(uuid, text, text) to authenticated;
@@ -1687,7 +1867,7 @@ create policy "Owners and editors can update boards"
 drop policy if exists "Owners can delete boards" on public.boards;
 create policy "Owners can delete boards"
   on public.boards for delete
-  using (auth.uid() = owner_id);
+  using (auth.uid() = owner_id or public.is_super_admin());
 
 drop policy if exists "Members are visible inside accessible boards" on public.board_members;
 create policy "Members are visible inside accessible boards"
@@ -1959,3 +2139,72 @@ create policy "Editors can delete canvas items on project boards"
         and boards.board_type = 'project'
     )
   );
+
+-- ============================================================================
+-- API Keys for External Website & Third-Party Integration
+-- ============================================================================
+create table if not exists public.api_keys (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  board_id uuid references public.boards(id) on delete cascade,
+  name text not null,
+  key_prefix text not null,
+  key_hash text not null unique,
+  scopes text[] not null default array['read', 'write']::text[],
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz,
+  revoked_at timestamptz
+);
+
+create index if not exists idx_api_keys_user_id on public.api_keys(user_id);
+create index if not exists idx_api_keys_board_id on public.api_keys(board_id);
+create index if not exists idx_api_keys_hash on public.api_keys(key_hash);
+
+alter table public.api_keys enable row level security;
+
+drop policy if exists "Users can manage their own API keys" on public.api_keys;
+create policy "Users can manage their own API keys"
+  on public.api_keys for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+-- SECURITY: API-key requests are served only by trusted backends (web/api.php,
+-- mcp-server) that hold the service-role key and authorise every request with
+-- public.api_board_role(). The anon role (whose key ships in the client app)
+-- must never be granted table access on behalf of API keys.
+drop policy if exists "Allow api key verification" on public.api_keys;
+drop policy if exists "Allow API access to boards" on public.boards;
+drop policy if exists "Allow API access to stages" on public.stages;
+drop policy if exists "Allow API access to tasks" on public.tasks;
+drop policy if exists "Allow API access to task_comments" on public.task_comments;
+drop policy if exists "Allow uploads to task attachments bucket" on storage.objects;
+drop policy if exists "Allow public select on task attachments" on storage.objects;
+
+-- Effective role of a user on a board: 'owner', 'editor', 'viewer' or null.
+-- Super admins are treated as owners. Callable only by the service role.
+create or replace function public.api_board_role(
+  target_user_id uuid,
+  target_board_id uuid
+)
+returns text
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select case
+    when public.is_super_admin(target_user_id) then 'owner'
+    when exists (
+      select 1 from public.boards b
+      where b.id = target_board_id and b.owner_id = target_user_id
+    ) then 'owner'
+    else (
+      select bm.role from public.board_members bm
+      where bm.board_id = target_board_id and bm.user_id = target_user_id
+    )
+  end
+  where exists (select 1 from public.boards b where b.id = target_board_id);
+$$;
+
+revoke all on function public.api_board_role(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.api_board_role(uuid, uuid) to service_role;

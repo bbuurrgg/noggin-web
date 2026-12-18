@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -6,6 +7,8 @@ import 'package:uuid/uuid.dart';
 import '../../../core/config/feature_flags.dart';
 import '../domain/kanban_repository.dart';
 import '../domain/kanban_task.dart';
+
+const _storyMetaTagPrefix = '__meta_json__:';
 
 class SupabaseKanbanRepository implements KanbanRepository {
   SupabaseKanbanRepository(
@@ -16,6 +19,7 @@ class SupabaseKanbanRepository implements KanbanRepository {
 
   final SupabaseClient _client;
   final bool _sentenceCaseFormattingEnabled;
+  bool _supportsStoryColumns = true;
 
   static final _allTasksBoard = KanbanBoard(
     id: demoBoardId,
@@ -41,7 +45,9 @@ class SupabaseKanbanRepository implements KanbanRepository {
           .from('boards')
           .stream(primaryKey: ['id'])
           .order('updated_at', ascending: false)
-          .map((rows) => [_allTasksBoard, ...rows.map(_mapBoard)]),
+          .map(
+            (rows) => [_allTasksBoard, ..._uniqueRowsById(rows).map(_mapBoard)],
+          ),
     );
   }
 
@@ -64,7 +70,10 @@ class SupabaseKanbanRepository implements KanbanRepository {
             .eq('board_id', boardId)
             .order('status')
             .order('updated_at', ascending: false)
-            .map((rows) => _sortTasks(rows.map(_mapTask).toList())),
+            .map(
+              (rows) =>
+                  _sortTasks(_uniqueRowsById(rows).map(_mapTask).toList()),
+            ),
       );
     }
 
@@ -74,7 +83,9 @@ class SupabaseKanbanRepository implements KanbanRepository {
           .stream(primaryKey: ['id'])
           .order('status')
           .order('updated_at', ascending: false)
-          .map((rows) => _sortTasks(rows.map(_mapTask).toList())),
+          .map(
+            (rows) => _sortTasks(_uniqueRowsById(rows).map(_mapTask).toList()),
+          ),
     );
   }
 
@@ -151,10 +162,35 @@ class SupabaseKanbanRepository implements KanbanRepository {
 
   @override
   Future<void> deleteBoard(String boardId) async {
-    await _client.rpc<void>(
-      'delete_owned_board',
-      params: {'target_board_id': boardId},
-    );
+    try {
+      await _client.rpc<void>(
+        'delete_owned_board',
+        params: {'target_board_id': boardId},
+      );
+    } catch (rpcError) {
+      try {
+        await _client
+            .from('board_canvas_items')
+            .delete()
+            .eq('board_id', boardId);
+        await _client.from('task_comments').delete().eq('board_id', boardId);
+        await _client.from('drive_file_links').delete().eq('board_id', boardId);
+        await _client
+            .from('board_message_reactions')
+            .delete()
+            .eq('board_id', boardId);
+        await _client.from('board_messages').delete().eq('board_id', boardId);
+        await _client.from('tasks').delete().eq('board_id', boardId);
+        await _client.from('stages').delete().eq('board_id', boardId);
+        await _client.from('board_activity').delete().eq('board_id', boardId);
+        await _client.from('notifications').delete().eq('board_id', boardId);
+        await _client.from('board_invites').delete().eq('board_id', boardId);
+        await _client.from('board_members').delete().eq('board_id', boardId);
+        await _client.from('boards').delete().eq('id', boardId);
+      } catch (_) {
+        throw rpcError;
+      }
+    }
   }
 
   @override
@@ -274,14 +310,25 @@ class SupabaseKanbanRepository implements KanbanRepository {
     required String title,
     String? description,
     required String status,
+    String itemType = KanbanItemType.defaultValue,
     String priority = TaskPriority.defaultValue,
     String? assigneeId,
+    String? parentTaskId,
+    int? storyPoints,
+    List<StoryAcceptanceCriterion> acceptanceCriteria = const [],
     DateTime? dueAt,
     List<String> tags = const [],
+    List<String> attachmentUrls = const [],
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
     final taskId = const Uuid().v4();
-    await _client.from('tasks').insert({
+    final normalizedItemType = KanbanItemType.normalize(itemType);
+    final normalizedTags = TaskTags.normalize(tags);
+    final cleanParentId =
+        parentTaskId != null && parentTaskId.trim().isNotEmpty
+            ? parentTaskId.trim()
+            : null;
+    final basePayload = <String, Object?>{
       'id': taskId,
       'board_id': boardId,
       'title': _formatName(title),
@@ -289,7 +336,8 @@ class SupabaseKanbanRepository implements KanbanRepository {
           description == null || description.isEmpty ? null : description,
       'status': status,
       'priority': TaskPriority.normalize(priority),
-      'task_tags': TaskTags.normalize(tags),
+      'task_tags': normalizedTags,
+      if (attachmentUrls.isNotEmpty) 'attachment_urls': attachmentUrls,
       if (assigneeId != null && assigneeId.isNotEmpty)
         'assignee_id': assigneeId,
       if (dueAt != null) 'due_at': dueAt.toUtc().toIso8601String(),
@@ -298,6 +346,36 @@ class SupabaseKanbanRepository implements KanbanRepository {
       'updated_by': _userId,
       'created_at': now,
       'updated_at': now,
+    };
+
+    if (_supportsStoryColumns) {
+      try {
+        await _client.from('tasks').insert({
+          ...basePayload,
+          'item_type': normalizedItemType,
+          if (cleanParentId != null) 'parent_task_id': cleanParentId,
+          if (storyPoints != null) 'story_points': storyPoints,
+          'acceptance_criteria':
+              acceptanceCriteria.map((item) => item.toJson()).toList(),
+        });
+        return taskId;
+      } on PostgrestException catch (error) {
+        if (!_isMissingStoryColumnError(error)) {
+          rethrow;
+        }
+        _supportsStoryColumns = false;
+      }
+    }
+
+    await _client.from('tasks').insert({
+      ...basePayload,
+      'task_tags': _encodeFallbackTags(
+        tags: normalizedTags,
+        itemType: normalizedItemType,
+        parentTaskId: cleanParentId,
+        storyPoints: storyPoints,
+        acceptanceCriteria: acceptanceCriteria,
+      ),
     });
     return taskId;
   }
@@ -352,31 +430,105 @@ class SupabaseKanbanRepository implements KanbanRepository {
   @override
   Future<void> updateTask({
     required String taskId,
+    String? itemType,
     String? title,
     String? description,
     String? status,
     String? priority,
     String? assigneeId,
+    String? parentTaskId,
+    bool clearParentTaskId = false,
+    int? storyPoints,
+    bool clearStoryPoints = false,
+    List<StoryAcceptanceCriterion>? acceptanceCriteria,
     DateTime? dueAt,
     bool clearDueAt = false,
     List<String>? attachmentUrls,
     List<String>? tags,
-  }) {
-    return _client
+  }) async {
+    final normalizedTags = tags == null ? null : TaskTags.normalize(tags);
+    final basePayload = <String, Object?>{
+      if (title != null) 'title': _formatName(title),
+      if (description != null)
+        'description': description.isEmpty ? null : description,
+      if (status != null) 'status': status,
+      if (priority != null) 'priority': TaskPriority.normalize(priority),
+      if (assigneeId != null)
+        'assignee_id': assigneeId.isEmpty ? null : assigneeId,
+      if (dueAt != null || clearDueAt)
+        'due_at': dueAt?.toUtc().toIso8601String(),
+      if (attachmentUrls != null) 'attachment_urls': attachmentUrls,
+      if (normalizedTags != null) 'task_tags': normalizedTags,
+      'updated_by': _userId,
+    };
+
+    if (_supportsStoryColumns) {
+      try {
+        await _client
+            .from('tasks')
+            .update({
+              ...basePayload,
+              if (itemType != null)
+                'item_type': KanbanItemType.normalize(itemType),
+              if (parentTaskId != null || clearParentTaskId)
+                'parent_task_id':
+                    clearParentTaskId ||
+                            parentTaskId == null ||
+                            parentTaskId.isEmpty
+                        ? null
+                        : parentTaskId,
+              if (storyPoints != null || clearStoryPoints)
+                'story_points': clearStoryPoints ? null : storyPoints,
+              if (acceptanceCriteria != null)
+                'acceptance_criteria':
+                    acceptanceCriteria.map((item) => item.toJson()).toList(),
+            })
+            .eq('id', taskId);
+        return;
+      } on PostgrestException catch (error) {
+        if (!_isMissingStoryColumnError(error)) {
+          rethrow;
+        }
+        _supportsStoryColumns = false;
+      }
+    }
+
+    final existingRow =
+        await _client
+            .from('tasks')
+            .select('task_tags')
+            .eq('id', taskId)
+            .maybeSingle();
+    final existingDecoded = _decodeFallbackTags(
+      _stringList(existingRow?['task_tags']),
+    );
+    final effectiveTags = normalizedTags ?? existingDecoded.tags;
+    final effectiveItemType =
+        itemType != null
+            ? KanbanItemType.normalize(itemType)
+            : existingDecoded.itemType;
+    final effectiveParentId =
+        clearParentTaskId
+            ? null
+            : (parentTaskId != null
+                ? (parentTaskId.isEmpty ? null : parentTaskId)
+                : existingDecoded.parentTaskId);
+    final effectivePoints =
+        clearStoryPoints ? null : (storyPoints ?? existingDecoded.storyPoints);
+    final effectiveCriteria =
+        acceptanceCriteria ?? existingDecoded.acceptanceCriteria;
+
+    await _client
         .from('tasks')
         .update({
-          if (title != null) 'title': _formatName(title),
-          if (description != null)
-            'description': description.isEmpty ? null : description,
-          if (status != null) 'status': status,
-          if (priority != null) 'priority': TaskPriority.normalize(priority),
-          if (assigneeId != null)
-            'assignee_id': assigneeId.isEmpty ? null : assigneeId,
-          if (dueAt != null || clearDueAt)
-            'due_at': dueAt?.toUtc().toIso8601String(),
-          if (attachmentUrls != null) 'attachment_urls': attachmentUrls,
-          if (tags != null) 'task_tags': TaskTags.normalize(tags),
-          'updated_by': _userId,
+          ...basePayload,
+          'task_tags': _encodeFallbackTags(
+            tags: effectiveTags,
+            itemType: effectiveItemType,
+            parentTaskId: effectiveParentId,
+            storyPoints: effectivePoints,
+            acceptanceCriteria: effectiveCriteria,
+          ),
         })
         .eq('id', taskId);
   }
@@ -525,8 +677,12 @@ class SupabaseKanbanRepository implements KanbanRepository {
           .from('task_comments')
           .stream(primaryKey: ['id'])
           .eq('task_id', taskId)
-          .order('created_at')
-          .map((rows) => rows.map(_mapTaskComment).toList()),
+          .order('created_at', ascending: true)
+          .map(
+            (rows) =>
+                _uniqueRowsById(rows).map(_mapTaskComment).toList()
+                  ..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+          ),
     );
   }
 
@@ -535,14 +691,21 @@ class SupabaseKanbanRepository implements KanbanRepository {
     required String boardId,
     required String taskId,
     required String body,
+    String? commentId,
   }) {
-    return _client.from('task_comments').insert({
-      'id': const Uuid().v4(),
-      'board_id': boardId,
-      'task_id': taskId,
-      'author_id': _userId,
-      'body': body,
-    });
+    return _client
+        .from('task_comments')
+        .upsert(
+          {
+            'id': commentId ?? const Uuid().v4(),
+            'board_id': boardId,
+            'task_id': taskId,
+            'author_id': _userId,
+            'body': body,
+          },
+          onConflict: 'id',
+          ignoreDuplicates: true,
+        );
   }
 
   @override
@@ -561,7 +724,7 @@ class SupabaseKanbanRepository implements KanbanRepository {
           .limit(50)
           .map(
             (rows) =>
-                rows.map(_mapBoardMessage).toList()
+                _uniqueRowsById(rows).map(_mapBoardMessage).toList()
                   ..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
           ),
     );
@@ -621,7 +784,9 @@ class SupabaseKanbanRepository implements KanbanRepository {
           .stream(primaryKey: ['id'])
           .eq('board_id', boardId)
           .order('created_at')
-          .map((rows) => rows.map(_mapMessageReaction).toList()),
+          .map(
+            (rows) => _uniqueRowsById(rows).map(_mapMessageReaction).toList(),
+          ),
     );
   }
 
@@ -677,7 +842,7 @@ class SupabaseKanbanRepository implements KanbanRepository {
           .limit(50)
           .map(
             (rows) =>
-                rows
+                _uniqueRowsById(rows)
                     .where((row) => row['read_at'] == null)
                     .map(_mapNotification)
                     .toList(),
@@ -726,7 +891,7 @@ class SupabaseKanbanRepository implements KanbanRepository {
           .limit(50)
           .map(
             (rows) =>
-                rows
+                _uniqueRowsById(rows)
                     .where((row) => row['event_type'] != 'message_sent')
                     .map(_mapActivityEvent)
                     .toList(),
@@ -786,6 +951,17 @@ class SupabaseKanbanRepository implements KanbanRepository {
     };
   }
 
+  List<Map<String, dynamic>> _uniqueRowsById(List<Map<String, dynamic>> rows) {
+    final byId = <String, Map<String, dynamic>>{};
+    for (final row in rows) {
+      final id = row['id'];
+      if (id is String) {
+        byId[id] = row;
+      }
+    }
+    return byId.values.toList();
+  }
+
   List<KanbanStage> _uniqueStagesSorted(List<Map<String, dynamic>> rows) {
     final seen = <String>{};
     final stages =
@@ -803,8 +979,41 @@ class SupabaseKanbanRepository implements KanbanRepository {
     });
   }
 
+  List<KanbanTask> _assignItemNumbers(List<KanbanTask> tasks) {
+    if (tasks.isEmpty) {
+      return tasks;
+    }
+
+    // Group tasks by boardId so item numbers are scoped per-board (#1, #2, ...).
+    final tasksByBoard = <String, List<KanbanTask>>{};
+    for (final task in tasks) {
+      tasksByBoard.putIfAbsent(task.boardId, () => []).add(task);
+    }
+
+    final itemNumberByTaskId = <String, int>{};
+    for (final boardTasks in tasksByBoard.values) {
+      final sorted = List<KanbanTask>.from(boardTasks)..sort((a, b) {
+        final cmp = a.createdAt.compareTo(b.createdAt);
+        if (cmp != 0) {
+          return cmp;
+        }
+        return a.id.compareTo(b.id);
+      });
+
+      for (var i = 0; i < sorted.length; i++) {
+        itemNumberByTaskId[sorted[i].id] = i + 1;
+      }
+    }
+
+    return tasks.map((task) {
+      final number = itemNumberByTaskId[task.id];
+      return task.copyWith(itemNumber: number);
+    }).toList();
+  }
+
   List<KanbanTask> _sortTasks(List<KanbanTask> tasks) {
-    return List<KanbanTask>.from(tasks)..sort((a, b) {
+    final numberedTasks = _assignItemNumbers(tasks);
+    return List<KanbanTask>.from(numberedTasks)..sort((a, b) {
       final status = a.status.compareTo(b.status);
       if (status != 0) {
         return status;
@@ -865,9 +1074,28 @@ class SupabaseKanbanRepository implements KanbanRepository {
   }
 
   KanbanTask _mapTask(Map<String, dynamic> row) {
+    final rawTags = _stringList(row['task_tags']);
+    final fallback = _decodeFallbackTags(rawTags);
+    final hasNativeItemType = row['item_type'] is String;
+    final itemType =
+        hasNativeItemType
+            ? KanbanItemType.normalize(row['item_type'] as String?)
+            : fallback.itemType;
+    final parentTaskId =
+        row['parent_task_id'] as String? ?? fallback.parentTaskId;
+    final rawPoints = row['story_points'];
+    final storyPoints =
+        rawPoints is num ? rawPoints.toInt() : fallback.storyPoints;
+    final nativeCriteria = _parseAcceptanceCriteria(row['acceptance_criteria']);
+    final acceptanceCriteria =
+        nativeCriteria.isNotEmpty
+            ? nativeCriteria
+            : fallback.acceptanceCriteria;
+
     return KanbanTask(
       id: row['id'] as String,
       boardId: row['board_id'] as String,
+      itemType: itemType,
       title: row['title'] as String,
       description: row['description'] as String?,
       status: row['status'] as String,
@@ -876,6 +1104,9 @@ class SupabaseKanbanRepository implements KanbanRepository {
       createdAt: DateTime.parse(row['created_at'] as String),
       updatedAt: DateTime.parse(row['updated_at'] as String),
       assigneeId: row['assignee_id'] as String?,
+      parentTaskId: parentTaskId,
+      storyPoints: storyPoints,
+      acceptanceCriteria: acceptanceCriteria,
       createdBy: row['created_by'] as String?,
       updatedBy: row['updated_by'] as String?,
       dueAt:
@@ -883,7 +1114,104 @@ class SupabaseKanbanRepository implements KanbanRepository {
               ? null
               : DateTime.parse(row['due_at'] as String),
       attachmentUrls: _attachmentUrls(row['attachment_urls']),
-      tags: _stringList(row['task_tags']),
+      tags: fallback.tags,
+    );
+  }
+
+  List<StoryAcceptanceCriterion> _parseAcceptanceCriteria(Object? value) {
+    if (value is! List) {
+      return const [];
+    }
+    return value
+        .whereType<Map<dynamic, dynamic>>()
+        .map(
+          (entry) => StoryAcceptanceCriterion.fromJson(
+            Map<String, dynamic>.from(entry),
+          ),
+        )
+        .where((criterion) => criterion.text.isNotEmpty)
+        .toList();
+  }
+
+  bool _isMissingStoryColumnError(PostgrestException error) {
+    final text =
+        '${error.code} ${error.message} ${error.details}'.toLowerCase();
+    return error.code == 'PGRST204' ||
+        error.code == '42703' ||
+        text.contains('item_type') ||
+        text.contains('parent_task_id') ||
+        text.contains('story_points') ||
+        text.contains('acceptance_criteria');
+  }
+
+  List<String> _encodeFallbackTags({
+    required List<String> tags,
+    required String itemType,
+    required String? parentTaskId,
+    required int? storyPoints,
+    required List<StoryAcceptanceCriterion> acceptanceCriteria,
+  }) {
+    final cleanTags =
+        tags.where((tag) => !tag.startsWith(_storyMetaTagPrefix)).toList();
+    final hasStoryMetadata =
+        KanbanItemType.normalize(itemType) != KanbanItemType.task ||
+        (parentTaskId != null && parentTaskId.isNotEmpty) ||
+        storyPoints != null ||
+        acceptanceCriteria.isNotEmpty;
+    if (!hasStoryMetadata) {
+      return cleanTags;
+    }
+
+    final payload = <String, dynamic>{
+      't': KanbanItemType.normalize(itemType),
+      if (parentTaskId != null && parentTaskId.isNotEmpty) 'p': parentTaskId,
+      if (storyPoints != null) 'pts': storyPoints,
+      if (acceptanceCriteria.isNotEmpty)
+        'ac': acceptanceCriteria.map((item) => item.toJson()).toList(),
+    };
+    final encoded = base64Url.encode(utf8.encode(jsonEncode(payload)));
+    return [...cleanTags, '$_storyMetaTagPrefix$encoded'];
+  }
+
+  _DecodedFallbackTaskMeta _decodeFallbackTags(List<String> rawTags) {
+    final cleanTags = <String>[];
+    var itemType = KanbanItemType.defaultValue;
+    String? parentTaskId;
+    int? storyPoints;
+    var acceptanceCriteria = const <StoryAcceptanceCriterion>[];
+
+    for (final tag in rawTags) {
+      if (!tag.startsWith(_storyMetaTagPrefix)) {
+        cleanTags.add(tag);
+        continue;
+      }
+
+      final encoded = tag.substring(_storyMetaTagPrefix.length);
+      try {
+        final decoded = jsonDecode(
+          utf8.decode(base64Url.decode(base64Url.normalize(encoded))),
+        );
+        if (decoded is Map) {
+          final map = Map<String, dynamic>.from(decoded);
+          itemType = KanbanItemType.normalize(map['t'] as String?);
+          parentTaskId = map['p'] as String?;
+          final pts = map['pts'];
+          if (pts is num) {
+            storyPoints = pts.toInt();
+          }
+          acceptanceCriteria = _parseAcceptanceCriteria(map['ac']);
+        }
+      } catch (_) {
+        // Ignore malformed fallback metadata.
+      }
+    }
+
+    return _DecodedFallbackTaskMeta(
+      tags: cleanTags,
+      itemType: itemType,
+      parentTaskId: parentTaskId,
+      storyPoints: storyPoints,
+      acceptanceCriteria: acceptanceCriteria,
     );
   }
 
@@ -1024,4 +1352,20 @@ class SupabaseKanbanRepository implements KanbanRepository {
       createdAt: DateTime.parse(row['created_at'] as String),
     );
   }
+}
+
+class _DecodedFallbackTaskMeta {
+  const _DecodedFallbackTaskMeta({
+    required this.tags,
+    required this.itemType,
+    required this.parentTaskId,
+    required this.storyPoints,
+    required this.acceptanceCriteria,
+  });
+
+  final List<String> tags;
+  final String itemType;
+  final String? parentTaskId;
+  final int? storyPoints;
+  final List<StoryAcceptanceCriterion> acceptanceCriteria;
 }

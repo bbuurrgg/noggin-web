@@ -67,7 +67,7 @@ class _MentionAutocompleteTextFieldState
           alignment: Alignment.topLeft,
           child: Material(
             elevation: 8,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(8),
             clipBehavior: Clip.antiAlias,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 360, maxHeight: 240),

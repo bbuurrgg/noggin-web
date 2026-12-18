@@ -28,10 +28,15 @@ abstract interface class KanbanRepository {
     required String title,
     String? description,
     required String status,
+    String itemType = KanbanItemType.defaultValue,
     String priority = TaskPriority.defaultValue,
     String? assigneeId,
+    String? parentTaskId,
+    int? storyPoints,
+    List<StoryAcceptanceCriterion> acceptanceCriteria = const [],
     DateTime? dueAt,
     List<String> tags = const [],
+    List<String> attachmentUrls = const [],
   });
 
   Future<void> moveTask({
@@ -46,11 +51,17 @@ abstract interface class KanbanRepository {
 
   Future<void> updateTask({
     required String taskId,
+    String? itemType,
     String? title,
     String? description,
     String? status,
     String? priority,
     String? assigneeId,
+    String? parentTaskId,
+    bool clearParentTaskId = false,
+    int? storyPoints,
+    bool clearStoryPoints = false,
+    List<StoryAcceptanceCriterion>? acceptanceCriteria,
     DateTime? dueAt,
     bool clearDueAt = false,
     List<String>? attachmentUrls,
@@ -126,6 +137,7 @@ abstract interface class KanbanRepository {
     required String boardId,
     required String taskId,
     required String body,
+    String? commentId,
   });
 
   Future<void> deleteTaskComment(String commentId);

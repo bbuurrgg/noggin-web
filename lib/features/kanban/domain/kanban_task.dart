@@ -1,5 +1,88 @@
 const demoBoardId = 'default-board';
 
+class KanbanItemType {
+  const KanbanItemType._();
+
+  static const epic = 'epic';
+  static const story = 'story';
+  static const task = 'task';
+  static const bug = 'bug';
+  static const defaultValue = task;
+  static const values = [epic, story, task, bug];
+
+  static String normalize(String? value) {
+    final normalized = value?.trim().toLowerCase();
+    return values.contains(normalized) ? normalized! : defaultValue;
+  }
+
+  static String label(String value) {
+    return switch (normalize(value)) {
+      epic => 'Epic',
+      story => 'Story',
+      bug => 'Bug',
+      _ => 'Task',
+    };
+  }
+}
+
+class StoryPoints {
+  const StoryPoints._();
+
+  static const values = <int>[1, 2, 3, 5, 8, 13];
+}
+
+class StoryAcceptanceCriterion {
+  const StoryAcceptanceCriterion({
+    required this.id,
+    required this.text,
+    this.isCompleted = false,
+  });
+
+  final String id;
+  final String text;
+  final bool isCompleted;
+
+  StoryAcceptanceCriterion copyWith({
+    String? id,
+    String? text,
+    bool? isCompleted,
+  }) {
+    return StoryAcceptanceCriterion(
+      id: id ?? this.id,
+      text: text ?? this.text,
+      isCompleted: isCompleted ?? this.isCompleted,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {'id': id, 'text': text, 'is_completed': isCompleted};
+  }
+
+  factory StoryAcceptanceCriterion.fromJson(Map<String, dynamic> json) {
+    final rawText = (json['text'] as String? ?? '').trim();
+    final rawId = (json['id'] as String?)?.trim();
+    return StoryAcceptanceCriterion(
+      id: rawId != null && rawId.isNotEmpty ? rawId : rawText,
+      text: rawText,
+      isCompleted:
+          json['is_completed'] as bool? ??
+          json['isCompleted'] as bool? ??
+          false,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is StoryAcceptanceCriterion &&
+        other.id == id &&
+        other.text == text &&
+        other.isCompleted == isCompleted;
+  }
+
+  @override
+  int get hashCode => Object.hash(id, text, isCompleted);
+}
+
 class TaskPriority {
   const TaskPriority._();
 
@@ -35,7 +118,17 @@ class TaskPriority {
     };
   }
 
+  static int itemTypeRank(KanbanTask task) {
+    if (task.isEpic) return 0;
+    if (task.isStory) return 1;
+    return 2;
+  }
+
   static int compareTasks(KanbanTask a, KanbanTask b) {
+    final typeComparison = itemTypeRank(a).compareTo(itemTypeRank(b));
+    if (typeComparison != 0) {
+      return typeComparison;
+    }
     final priority = rank(a.priority).compareTo(rank(b.priority));
     if (priority != 0) {
       return priority;
@@ -80,21 +173,27 @@ class KanbanTask {
     required this.boardId,
     required this.title,
     required this.status,
+    this.itemType = KanbanItemType.defaultValue,
     this.priority = TaskPriority.defaultValue,
     required this.sortOrder,
     required this.createdAt,
     required this.updatedAt,
     this.description,
     this.assigneeId,
+    this.parentTaskId,
+    this.storyPoints,
+    this.acceptanceCriteria = const [],
     this.createdBy,
     this.updatedBy,
     this.dueAt,
     this.attachmentUrls = const [],
     this.tags = const [],
+    this.itemNumber,
   });
 
   final String id;
   final String boardId;
+  final String itemType;
   final String title;
   final String? description;
   final String status;
@@ -103,11 +202,70 @@ class KanbanTask {
   final DateTime createdAt;
   final DateTime updatedAt;
   final String? assigneeId;
+  final String? parentTaskId;
+  final int? storyPoints;
+  final List<StoryAcceptanceCriterion> acceptanceCriteria;
   final String? createdBy;
   final String? updatedBy;
   final DateTime? dueAt;
   final List<String> attachmentUrls;
   final List<String> tags;
+  final int? itemNumber;
+
+  bool get isEpic => KanbanItemType.normalize(itemType) == KanbanItemType.epic;
+  bool get isStory =>
+      KanbanItemType.normalize(itemType) == KanbanItemType.story;
+  bool get isTask => KanbanItemType.normalize(itemType) == KanbanItemType.task;
+  bool get isBug => KanbanItemType.normalize(itemType) == KanbanItemType.bug;
+
+  KanbanTask copyWith({
+    String? id,
+    String? boardId,
+    String? itemType,
+    String? title,
+    String? description,
+    String? status,
+    String? priority,
+    int? sortOrder,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    String? assigneeId,
+    String? parentTaskId,
+    bool clearParentTaskId = false,
+    int? storyPoints,
+    bool clearStoryPoints = false,
+    List<StoryAcceptanceCriterion>? acceptanceCriteria,
+    String? createdBy,
+    String? updatedBy,
+    DateTime? dueAt,
+    List<String>? attachmentUrls,
+    List<String>? tags,
+    int? itemNumber,
+  }) {
+    return KanbanTask(
+      id: id ?? this.id,
+      boardId: boardId ?? this.boardId,
+      itemType: itemType ?? this.itemType,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      status: status ?? this.status,
+      priority: priority ?? this.priority,
+      sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      assigneeId: assigneeId ?? this.assigneeId,
+      parentTaskId:
+          clearParentTaskId ? null : (parentTaskId ?? this.parentTaskId),
+      storyPoints: clearStoryPoints ? null : (storyPoints ?? this.storyPoints),
+      acceptanceCriteria: acceptanceCriteria ?? this.acceptanceCriteria,
+      createdBy: createdBy ?? this.createdBy,
+      updatedBy: updatedBy ?? this.updatedBy,
+      dueAt: dueAt ?? this.dueAt,
+      attachmentUrls: attachmentUrls ?? this.attachmentUrls,
+      tags: tags ?? this.tags,
+      itemNumber: itemNumber ?? this.itemNumber,
+    );
+  }
 }
 
 class KanbanBoard {

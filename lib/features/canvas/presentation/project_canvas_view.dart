@@ -32,11 +32,13 @@ class ProjectCanvasView extends ConsumerStatefulWidget {
   const ProjectCanvasView({
     required this.boardId,
     required this.canEdit,
+    this.viewSwitcher,
     super.key,
   });
 
   final String boardId;
   final bool canEdit;
+  final Widget? viewSwitcher;
 
   @override
   ConsumerState<ProjectCanvasView> createState() => _ProjectCanvasViewState();
@@ -79,6 +81,7 @@ class _ProjectCanvasViewState extends ConsumerState<ProjectCanvasView> {
           tool: _tool,
           selectedColor: _selectedColor,
           canEdit: widget.canEdit,
+          viewSwitcher: widget.viewSwitcher,
           onToolChanged: (tool) => setState(() => _tool = tool),
           onColorChanged: (color) => setState(() => _selectedColor = color),
           onAddNote: () => _createTextItem(BoardCanvasItemType.note),

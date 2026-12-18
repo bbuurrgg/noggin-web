@@ -12,8 +12,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/data/auth_providers.dart';
-import '../domain/kanban_task.dart';
 import '../domain/kanban_repository.dart';
+import '../domain/kanban_task.dart';
 import 'supabase_kanban_repository.dart';
 
 final supabaseKanbanRepositoryProvider = Provider<SupabaseKanbanRepository>((
@@ -172,6 +172,10 @@ final boardActivityProvider = StreamProvider.autoDispose
     .family<List<KanbanActivityEvent>, String>((ref, boardId) {
       return ref.watch(kanbanRepositoryProvider).watchBoardActivity(boardId);
     });
+
+final boardSearchQueryProvider = StateProvider.family<String, String>(
+  (ref, boardId) => '',
+);
 
 final boardMessagesProvider = StreamProvider.autoDispose
     .family<List<KanbanBoardMessage>, String>((ref, boardId) {
@@ -452,6 +456,7 @@ class _TaskSignature {
     required this.dueAt,
     required this.attachmentUrls,
     required this.tags,
+    this.itemNumber,
   });
 
   factory _TaskSignature.fromTask(KanbanTask task) {
@@ -467,6 +472,7 @@ class _TaskSignature {
       dueAt: task.dueAt,
       attachmentUrls: Object.hashAll(task.attachmentUrls),
       tags: Object.hashAll(task.tags),
+      itemNumber: task.itemNumber,
     );
   }
 
@@ -481,6 +487,7 @@ class _TaskSignature {
   final DateTime? dueAt;
   final int attachmentUrls;
   final int tags;
+  final int? itemNumber;
 
   @override
   bool operator ==(Object other) {
@@ -495,7 +502,8 @@ class _TaskSignature {
         other.assigneeId == assigneeId &&
         other.dueAt == dueAt &&
         other.attachmentUrls == attachmentUrls &&
-        other.tags == tags;
+        other.tags == tags &&
+        other.itemNumber == itemNumber;
   }
 
   @override
@@ -512,6 +520,7 @@ class _TaskSignature {
       dueAt,
       attachmentUrls,
       tags,
+      itemNumber,
     );
   }
 }
@@ -528,6 +537,7 @@ class _TaskCardSignature {
     required this.dueAt,
     required this.attachmentUrls,
     required this.tags,
+    this.itemNumber,
   });
 
   factory _TaskCardSignature.fromTask(KanbanTask task) {
@@ -546,6 +556,7 @@ class _TaskCardSignature {
       dueAt: task.dueAt,
       attachmentUrls: Object.hashAll(task.attachmentUrls),
       tags: Object.hashAll(task.tags),
+      itemNumber: task.itemNumber,
     );
   }
 
@@ -559,6 +570,7 @@ class _TaskCardSignature {
   final DateTime? dueAt;
   final int attachmentUrls;
   final int tags;
+  final int? itemNumber;
 
   @override
   bool operator ==(Object other) {
@@ -572,7 +584,8 @@ class _TaskCardSignature {
         other.assigneeId == assigneeId &&
         other.dueAt == dueAt &&
         other.attachmentUrls == attachmentUrls &&
-        other.tags == tags;
+        other.tags == tags &&
+        other.itemNumber == itemNumber;
   }
 
   @override
@@ -588,6 +601,7 @@ class _TaskCardSignature {
       dueAt,
       attachmentUrls,
       tags,
+      itemNumber,
     );
   }
 }

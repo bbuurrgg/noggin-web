@@ -5,16 +5,44 @@
 
     <meta charset="UTF-8">
     <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="description" content="Noggin project management">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Noggin">
     <meta name="application-name" content="Noggin">
+    <meta name="theme-color" content="#C53627">
 
     <title>Noggin</title>
     <link rel="icon" type="image/png" href="logo_256.png">
     <link rel="apple-touch-icon" href="icons/Icon-192.png">
     <link rel="manifest" href="manifest.json">
+    <style>
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        position: fixed;
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+        overscroll-behavior: none;
+        touch-action: pan-x pan-y;
+      }
+      flt-glass-pane {
+        width: 100% !important;
+        height: 100% !important;
+        position: fixed !important;
+        touch-action: pan-x pan-y !important;
+      }
+      /* Prevent Safari from auto-zooming input fields when font-size < 16px */
+      input, textarea, select {
+        font-size: 16px !important;
+      }
+    </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
   </head>
   <body>

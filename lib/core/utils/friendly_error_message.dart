@@ -3,7 +3,12 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'error_reporter.dart';
+
 String friendlyErrorMessage(Object error, {String? fallback}) {
+  // Report every caught error to Sentry (or console in debug mode).
+  reportError(error, StackTrace.current, fallback);
+
   if (error is AuthApiException) {
     return _authMessage(error);
   }
@@ -49,6 +54,9 @@ String friendlyErrorMessage(Object error, {String? fallback}) {
 }
 
 String detailedErrorMessage(Object error, {String? fallback}) {
+  // Report every caught error to Sentry (or console in debug mode).
+  reportError(error, StackTrace.current, fallback);
+
   if (error is PostgrestException) {
     final details = error.details?.toString().trim();
     final parts = [

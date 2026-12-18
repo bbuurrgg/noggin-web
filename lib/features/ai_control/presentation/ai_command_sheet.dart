@@ -330,7 +330,9 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
         SnackBar(
           content: Text(result.message),
           backgroundColor:
-              result.success ? Colors.black87 : Colors.red.shade700,
+              result.success
+                  ? Theme.of(context).colorScheme.onSurface
+                  : Theme.of(context).colorScheme.error,
         ),
       );
 
@@ -495,14 +497,8 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
   }
 
   void _showTaskEditor(KanbanTask task) {
-    showModalBottomSheet<void>(
+    showTaskModalSheet<void>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder:
           (_) => TaskEditorSheet(
             boardId: task.boardId,
@@ -518,7 +514,7 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: isError ? Colors.red.shade700 : Colors.black87,
+        backgroundColor: isError ? Theme.of(context).colorScheme.error : null,
       ),
     );
   }
@@ -676,7 +672,7 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
                   Text(
                     'AI Assistant',
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -711,7 +707,7 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
                   'AI Assistant',
                   style: Theme.of(
                     context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ],
             ),
@@ -719,7 +715,7 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
               const SizedBox(height: 12),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFF4D8),
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: Padding(
@@ -848,7 +844,7 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
                   onPressed: _running ? null : _toggleListening,
                 ),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(8),
                   borderSide: BorderSide.none,
                 ),
               ),
@@ -886,7 +882,8 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
                 constraints: const BoxConstraints(maxHeight: 260),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF5F5F7),
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(24),
                   ),
                   child: SingleChildScrollView(
@@ -902,7 +899,8 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
                 constraints: const BoxConstraints(maxHeight: 260),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF5F5F7),
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(24),
                   ),
                   child: SingleChildScrollView(

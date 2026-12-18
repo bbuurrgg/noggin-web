@@ -1,0 +1,143 @@
+# Direction: December 2026
+
+Where Noggin (CraneTask) goes next for the API, security and architecture, and in
+what order. Written 18 December 2026. For how the system works today, see
+[ENGINEERING.md](ENGINEERING.md).
+
+## Where we are
+
+Done in December 2026, none of it committed or deployed yet:
+
+- The REST API (`web/api.php`) and the Node API and MCP server (`mcp-server/`)
+  verify `ngn_live_` keys by hash with the service-role key, check the caller's
+  role on every board, validate input and uploads, and return generic errors.
+- The MCP server talks to the REST API with an API key
+  (`CRANETASK_API_KEY` + `CRANETASK_API_URL`).
+- The migration `supabase/migrations/20261217_lock_down_api_access.sql` removes
+  the anonymous API policies. It has not been run.
+- The app has a lighter, flat theme on every screen. Project and list icons are
+  defined in `lib/core/theme/app_icons.dart`.
+
+**Deployment still pending:** upload `api.php`, `api.config.php` and
+`.htaccess` and configure the Node environment *first*, then run the lock-down
+migration. Running the migration first breaks the API.
+
+## Order of work
+
+| # | Step | Why this order |
+|---|------|----------------|
+| 1 | Commit the current work | Nothing from December is committed yet. |
+| 2 | Database migrations and RLS tests | Every later step changes the database; without migrations and tests we cannot prove the lock-down still holds. |
+| 3 | API security essentials | They protect users now, and each one is a small migration plus a small API change once step 2 exists. |
+| 4 | Move business rules into the database, one area at a time | The largest maintainability gain, done gradually so the app keeps working. |
+| 5 | API usage and developer experience | Builds on a single, stable API. |
+| 6 | Flutter clean-up and operations | Can run alongside 4 and 5. |
+
+## 1. Commit the current work
+
+Commit the API lock-down, the MCP changes, the redesign and the icons in small,
+reviewable commits before starting anything else.
+
+## 2. Database migrations and RLS tests
+
+The schema is one 2,210-line `supabase/schema.sql` plus a single migration.
+There is no reliable way to rebuild production, apply changes in order or roll
+one back, and the row-level security (RLS) policies, which are the real security
+boundary, are untested.
+
+- Adopt the Supabase CLI: take a baseline migration of the current production
+  schema, then one migration file per change. Keep `schema.sql` as generated
+  documentation only.
+- Run a local database with `supabase start` for development and tests.
+- Add pgTAP tests for the access rules: a viewer cannot edit, a non-member
+  cannot see a board, anonymous users cannot read API keys, `api_board_role`
+  is callable only by `service_role`.
+- Run the tests in CI and apply migrations from CI to staging, then production.
+- Set up separate dev, staging and production Supabase projects.
+
+**Done when:** a fresh local database built from migrations matches
+production, and CI fails if an access rule regresses.
+
+## 3. API security essentials
+
+| Item | Today | Change |
+|------|-------|--------|
+| Rate limiting | None. A leaked key or a looping agent can exhaust the API and the Supabase quota. | Per-key limits (for example 60 writes and 300 reads a minute), `429` with `Retry-After`, and per-IP limits on failed authentication. |
+| Key expiry | `api_keys` has `revoked_at` but no `expires_at`. | Optional expiry chosen at creation (30 days, 90 days, never); show "expires in…" in Settings; reject expired keys. |
+| Permissions | `read` or `read` + `write`; a write key can also delete. | Finer scopes: `items:read`, `items:write`, `items:delete`, `comments:write`. Make "limit to one board" prominent when creating a key. |
+| Attachments | The `task-attachments` bucket is public; anyone with a URL can open a file. | Private bucket, short-lived signed URLs. |
+| Activity log | Only `last_used_at`. | Log each request (key, route, status, IP, time); show recent activity per key in Settings; optionally email on use from a new IP. |
+| Duplicate implementations | PHP and Node repeat the same access checks, so a fix to one can miss the other. | Resolved by step 4: one API on top of database functions. |
+| Hardening | — | Request body size limits, a CORS allow-list of our own domains, security headers in `.htaccess`, and CI or GitHub secret scanning for committed `ngn_live_` keys. |
+
+**First four to do:** rate limiting, key expiry, the activity log and private
+attachments. Together they cover most of the damage a leaked key could do.
+
+## 4. Architecture: one source of truth
+
+Today:
+
+```
+Flutter app ──(direct table reads/writes)──► Supabase (Postgres + RLS + Storage)
+PHP REST API ──(service-role key)──────────►      ▲
+Node REST API + MCP server ──(service-role)───────┘
+```
+
+The same rules (validation, access checks, parent/child links, acceptance
+criteria, "ready to resolve") live in three codebases and can drift apart.
+
+Target:
+
+```
+Flutter app ─┐
+REST API ────┼──► Postgres functions (all business rules) + RLS ──► tables
+MCP server ──┘        (one source of truth, tested with pgTAP)
+```
+
+- Move the rules into Postgres functions one area at a time, starting with
+  creating and moving items, then comments, members and invites, then
+  story and epic completion.
+- The app, the API and the MCP server call the same functions; each one only
+  checks input and passes the request through.
+- Keep one REST API. A Supabase Edge Function in TypeScript fits best: it can
+  share code with the MCP server and deploys with the database. Keep PHP only
+  if hosting must stay on cPanel. Retire the other implementation.
+
+**Done when:** an item created from the app, the API and the MCP server goes
+through the same database function, and only one API implementation remains.
+
+## 5. API usage and developer experience
+
+- **Reference docs:** an OpenAPI spec and an interactive page at
+  `/api/v1/docs`. Generate the MCP tool definitions from it so they always
+  match.
+- **Safe retries:** accept an `Idempotency-Key` header on POST so retries after
+  a timeout don't create duplicates.
+- **Pagination:** cursor paging (`?after=…`) instead of offsets, plus
+  `?since=<timestamp>` to fetch only changes.
+- **Webhooks:** subscriptions for item created, moved and commented events,
+  signed with a secret and retried on failure (for Slack, Zapier, CI).
+- **Consistent errors:** always `{ "error": { "code", "message", "request_id" } }`
+  with an `X-Request-Id` header.
+- **Bulk endpoints:** create or move many items in one request.
+- **Versioning:** keep `/v1` stable; announce breaking changes with a
+  `Deprecation` header.
+- **Usage in Settings:** requests per key over the last 7 days and the key's
+  rate limit.
+
+## 6. Flutter clean-up and operations
+
+- Put every Supabase call behind a repository. About nine UI files (sign-in,
+  settings, API keys, collaborators and others) call Supabase directly.
+- Split `supabase_kanban_repository.dart` (1,371 lines) into one repository per
+  area: boards, items, comments, members, notifications.
+- Generate JSON mapping for the domain models instead of writing it by hand.
+- Remove or finish the experiments: the empty `core/database/` and
+  `core/sync/` folders, the `local_hnsw` and `sqlite3` stubs, and the
+  on-device model (`flutter_gemma`, a 1,507-line service) that ships in every
+  build. Make the AI an optional module or drop it.
+- Monitoring: the app already reports to Sentry; add the API, and carry a
+  request ID from the app through to the database logs.
+- Finish the restyle details still open: the sign-in page keeps its brand
+  colours on purpose; the drawer shows transient overflow warnings while it
+  animates open.
