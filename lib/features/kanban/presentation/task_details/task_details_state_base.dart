@@ -19,7 +19,7 @@ abstract class _TaskDetailsStateBase extends ConsumerState<TaskDetailsSheet> {
         return;
       }
       ref
-          .read(kanbanRepositoryProvider)
+          .read(activityRepositoryProvider)
           .markNotificationsRead(
             boardId: widget.task.boardId,
             taskId: widget.task.id,

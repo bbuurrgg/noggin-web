@@ -49,7 +49,7 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
     final doneStage = findDoneStageName(stages);
     try {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(taskRepositoryProvider)
           .updateTask(taskId: itemToResolve.id, status: doneStage);
       invalidateBoardTaskSideEffects(ref, itemToResolve.boardId);
       if (mounted) {
@@ -105,7 +105,7 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
     setState(() => _updatingCriterion = true);
     try {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(taskRepositoryProvider)
           .updateTask(taskId: task.id, acceptanceCriteria: updated);
       invalidateBoardTaskSideEffects(ref, task.boardId);
 
@@ -178,16 +178,19 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
 
     setState(() => _uploadingAttachment = true);
     try {
-      final repository = ref.read(kanbanRepositoryProvider);
-      final url = await repository.uploadTaskAttachment(
-        boardId: task.boardId,
-        taskId: task.id,
-        fileName: file.name,
-        bytes: bytes,
-        contentType: _imageContentType(file.extension),
-      );
+      final url = await ref
+          .read(taskRepositoryProvider)
+          .uploadTaskAttachment(
+            boardId: task.boardId,
+            taskId: task.id,
+            fileName: file.name,
+            bytes: bytes,
+            contentType: _imageContentType(file.extension),
+          );
       final nextUrls = [...task.attachmentUrls, url];
-      await repository.updateTask(taskId: task.id, attachmentUrls: nextUrls);
+      await ref
+          .read(taskRepositoryProvider)
+          .updateTask(taskId: task.id, attachmentUrls: nextUrls);
       invalidateBoardTaskSideEffects(ref, task.boardId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -245,7 +248,7 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
     if (confirmed == true && mounted) {
       final nextUrls = task.attachmentUrls.where((u) => u != url).toList();
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(taskRepositoryProvider)
           .updateTask(taskId: task.id, attachmentUrls: nextUrls);
       invalidateBoardTaskSideEffects(ref, task.boardId);
     }
@@ -262,7 +265,7 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
     _commentController.clear();
     try {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(commentRepositoryProvider)
           .addTaskComment(
             boardId: task.boardId,
             taskId: task.id,
@@ -307,7 +310,7 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
     if (!widget.canEdit) {
       return;
     }
-    await ref.read(kanbanRepositoryProvider).deleteTaskComment(comment.id);
+    await ref.read(commentRepositoryProvider).deleteTaskComment(comment.id);
     ref.invalidate(taskCommentsProvider(comment.taskId));
   }
 
@@ -347,7 +350,7 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
     }
 
     try {
-      await ref.read(kanbanRepositoryProvider).deleteTask(task.id);
+      await ref.read(taskRepositoryProvider).deleteTask(task.id);
       invalidateBoardTaskSideEffects(ref, task.boardId);
       if (context.mounted) {
         Navigator.of(context).pop();

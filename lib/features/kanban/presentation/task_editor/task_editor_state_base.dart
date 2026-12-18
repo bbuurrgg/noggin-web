@@ -96,7 +96,7 @@ abstract class _TaskEditorStateBase extends ConsumerState<TaskEditorSheet> {
           return;
         }
         ref
-            .read(kanbanRepositoryProvider)
+            .read(activityRepositoryProvider)
             .markNotificationsRead(boardId: widget.boardId, taskId: task.id);
         ref.invalidate(notificationsProvider);
       });

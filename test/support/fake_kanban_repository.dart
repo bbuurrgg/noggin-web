@@ -2,8 +2,14 @@ import 'package:crane_task/features/auth/data/auth_providers.dart';
 import 'package:crane_task/features/drive_links/data/drive_link_providers.dart';
 import 'package:crane_task/features/drive_links/domain/drive_file_link.dart';
 import 'package:crane_task/features/kanban/data/kanban_providers.dart';
-import 'package:crane_task/features/kanban/domain/kanban_repository.dart';
 import 'package:crane_task/features/kanban/domain/kanban_task.dart';
+import 'package:crane_task/features/kanban/domain/repositories/activity_repository.dart';
+import 'package:crane_task/features/kanban/domain/repositories/board_chat_repository.dart';
+import 'package:crane_task/features/kanban/domain/repositories/board_membership_repository.dart';
+import 'package:crane_task/features/kanban/domain/repositories/board_repository.dart';
+import 'package:crane_task/features/kanban/domain/repositories/comment_repository.dart';
+import 'package:crane_task/features/kanban/domain/repositories/stage_repository.dart';
+import 'package:crane_task/features/kanban/domain/repositories/task_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,11 +51,20 @@ List<KanbanStage> buildTestStages({String boardId = 'board-1'}) => [
   KanbanStage(id: 's3', boardId: boardId, name: 'Done', sortOrder: 2),
 ];
 
-/// In-memory [KanbanRepository] for widget tests. Read methods return the
+/// One in-memory stand-in for every kanban repository, for widget tests.
+/// Read methods return the
 /// seeded data; the few writes the screens fire on open are recorded in
 /// [calls]. Anything else throws, so a test fails loudly if a widget starts
 /// using a method the fake does not support.
-class FakeKanbanRepository implements KanbanRepository {
+class FakeKanbanRepository
+    implements
+        BoardRepository,
+        StageRepository,
+        TaskRepository,
+        BoardMembershipRepository,
+        CommentRepository,
+        BoardChatRepository,
+        ActivityRepository {
   FakeKanbanRepository({
     this.boards = const [],
     this.tasks = const [],
@@ -104,7 +119,13 @@ class FakeKanbanRepository implements KanbanRepository {
 
 /// Provider overrides that keep widgets away from Supabase.
 List<Override> testOverrides(FakeKanbanRepository repository) => [
-  kanbanRepositoryProvider.overrideWithValue(repository),
+  boardRepositoryProvider.overrideWithValue(repository),
+  stageRepositoryProvider.overrideWithValue(repository),
+  taskRepositoryProvider.overrideWithValue(repository),
+  boardMembershipRepositoryProvider.overrideWithValue(repository),
+  commentRepositoryProvider.overrideWithValue(repository),
+  boardChatRepositoryProvider.overrideWithValue(repository),
+  activityRepositoryProvider.overrideWithValue(repository),
   currentUserProvider.overrideWithValue(null),
   currentUserIdProvider.overrideWithValue(null),
   driveLinksForTaskProvider.overrideWith(

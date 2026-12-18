@@ -266,9 +266,12 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
 
     setState(() => _running = true);
     try {
-      final repository = ref.read(kanbanRepositoryProvider);
-      final tasks = await repository.listTasks(widget.boardId);
-      final stages = await repository.listStages(widget.boardId);
+      final tasks = await ref
+          .read(taskRepositoryProvider)
+          .listTasks(widget.boardId);
+      final stages = await ref
+          .read(stageRepositoryProvider)
+          .listStages(widget.boardId);
       final stageNames = stages.map((stage) => stage.name).toList();
 
       if (_mode == AiMode.analysis) {
@@ -401,7 +404,7 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
       );
     }
 
-    final boards = await ref.read(kanbanRepositoryProvider).listBoards();
+    final boards = await ref.read(boardRepositoryProvider).listBoards();
     final board = _findBoardByName(name, boards);
     if (board == null) {
       return AiTaskCommandResult(
@@ -575,7 +578,7 @@ class _AiCommandSheetState extends ConsumerState<AiCommandSheet> {
     setState(() => _running = true);
     try {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(boardChatRepositoryProvider)
           .addBoardMessage(
             boardId: widget.boardId,
             body: body,

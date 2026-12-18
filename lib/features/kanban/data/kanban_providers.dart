@@ -12,19 +12,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart'
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/data/auth_providers.dart';
-import '../domain/kanban_repository.dart';
 import '../domain/kanban_task.dart';
-import 'supabase_kanban_repository.dart';
+import 'kanban_repository_providers.dart';
 
-final supabaseKanbanRepositoryProvider = Provider<SupabaseKanbanRepository>((
-  ref,
-) {
-  return SupabaseKanbanRepository(ref.watch(supabaseClientProvider));
-});
-
-final kanbanRepositoryProvider = Provider<KanbanRepository>((ref) {
-  return ref.watch(supabaseKanbanRepositoryProvider);
-});
+export 'kanban_repository_providers.dart';
 
 final tasksForStatusProvider = Provider.autoDispose
     .family<AsyncValue<List<KanbanTask>>, TasksForStatusRequest>((
@@ -79,36 +70,40 @@ KanbanTask? _taskById(List<KanbanTask> tasks, String taskId) {
 }
 
 final allTasksProvider = StreamProvider.autoDispose<List<KanbanTask>>((ref) {
-  return ref.watch(kanbanRepositoryProvider).watchTasks(demoBoardId);
+  return ref.watch(taskRepositoryProvider).watchTasks(demoBoardId);
 });
 
 final boardTasksProvider = StreamProvider.autoDispose
     .family<List<KanbanTask>, String>((ref, boardId) {
-      return ref.watch(kanbanRepositoryProvider).watchTasks(boardId);
+      return ref.watch(taskRepositoryProvider).watchTasks(boardId);
     });
 
 final allBoardsProvider = StreamProvider.autoDispose<List<KanbanBoard>>((ref) {
-  return ref.watch(kanbanRepositoryProvider).watchBoards();
+  return ref.watch(boardRepositoryProvider).watchBoards();
 });
 
 final stagesProvider = StreamProvider.autoDispose
     .family<List<KanbanStage>, String>((ref, boardId) {
-      return ref.watch(kanbanRepositoryProvider).watchStages(boardId);
+      return ref.watch(stageRepositoryProvider).watchStages(boardId);
     });
 
 final boardMembersProvider = FutureProvider.autoDispose
     .family<List<KanbanBoardMember>, String>((ref, boardId) {
-      return ref.watch(kanbanRepositoryProvider).listBoardMembers(boardId);
+      return ref
+          .watch(boardMembershipRepositoryProvider)
+          .listBoardMembers(boardId);
     });
 
 final boardInvitesProvider = FutureProvider.autoDispose
     .family<List<KanbanBoardInvite>, String>((ref, boardId) {
-      return ref.watch(kanbanRepositoryProvider).listBoardInvites(boardId);
+      return ref
+          .watch(boardMembershipRepositoryProvider)
+          .listBoardInvites(boardId);
     });
 
 final pendingBoardInvitesProvider =
     FutureProvider.autoDispose<List<KanbanPendingBoardInvite>>((ref) {
-      return ref.watch(kanbanRepositoryProvider).listPendingInvites();
+      return ref.watch(boardMembershipRepositoryProvider).listPendingInvites();
     });
 
 final canEditBoardProvider = FutureProvider.autoDispose.family<bool, String>((
@@ -165,12 +160,12 @@ final boardAccessProvider = FutureProvider.autoDispose
 
 final taskCommentsProvider = StreamProvider.autoDispose
     .family<List<KanbanTaskComment>, String>((ref, taskId) {
-      return ref.watch(kanbanRepositoryProvider).watchTaskComments(taskId);
+      return ref.watch(commentRepositoryProvider).watchTaskComments(taskId);
     });
 
 final boardActivityProvider = StreamProvider.autoDispose
     .family<List<KanbanActivityEvent>, String>((ref, boardId) {
-      return ref.watch(kanbanRepositoryProvider).watchBoardActivity(boardId);
+      return ref.watch(activityRepositoryProvider).watchBoardActivity(boardId);
     });
 
 final boardSearchQueryProvider = StateProvider.family<String, String>(
@@ -179,19 +174,19 @@ final boardSearchQueryProvider = StateProvider.family<String, String>(
 
 final boardMessagesProvider = StreamProvider.autoDispose
     .family<List<KanbanBoardMessage>, String>((ref, boardId) {
-      return ref.watch(kanbanRepositoryProvider).watchBoardMessages(boardId);
+      return ref.watch(boardChatRepositoryProvider).watchBoardMessages(boardId);
     });
 
 final boardMessageReactionsProvider = StreamProvider.autoDispose
     .family<List<KanbanMessageReaction>, String>((ref, boardId) {
       return ref
-          .watch(kanbanRepositoryProvider)
+          .watch(boardChatRepositoryProvider)
           .watchBoardMessageReactions(boardId);
     });
 
 final notificationsProvider =
     StreamProvider.autoDispose<List<KanbanNotification>>((ref) {
-      return ref.watch(kanbanRepositoryProvider).watchNotifications();
+      return ref.watch(activityRepositoryProvider).watchNotifications();
     });
 
 final boardPresenceProvider = StreamProvider.autoDispose

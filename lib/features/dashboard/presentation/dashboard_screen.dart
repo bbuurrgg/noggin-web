@@ -9,12 +9,13 @@ import '../../../core/utils/error_reporter.dart';
 import '../../../core/utils/friendly_error_message.dart';
 import '../../ai_control/presentation/ai_command_sheet.dart';
 import '../../auth/data/auth_providers.dart';
-import '../../auth/data/auth_session_repository.dart';
+import '../../auth/data/auth_repository.dart';
 import '../../canvas/presentation/project_canvas_view.dart';
 import '../../kanban/data/kanban_providers.dart';
 import '../../kanban/domain/kanban_task.dart';
 import '../../kanban/presentation/kanban_board.dart';
 import '../../kanban/presentation/task_editor_sheet.dart';
+import '../../profile/data/profile_repository.dart';
 import '../../settings/presentation/settings_screen.dart';
 import '../../user_management/data/user_management_providers.dart';
 import '../../user_management/presentation/super_admin_workspaces_screen.dart';
@@ -35,8 +36,8 @@ import 'screen/dashboard_view.dart';
 import 'workspace/workspace_drawer.dart';
 import 'workspace/workspace_top_bar.dart';
 
-part 'screen/dashboard_state_base.dart';
 part 'screen/dashboard_board_actions.dart';
+part 'screen/dashboard_state_base.dart';
 part 'screen/dashboard_top_bar.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
@@ -163,7 +164,7 @@ class _DashboardScreenState extends _DashboardStateBase
                       },
                       onSignOut: () async {
                         Navigator.pop(context);
-                        await ref.read(authSessionRepositoryProvider).signOut();
+                        await ref.read(authRepositoryProvider).signOut();
                       },
                       canEditSelectedBoard: canEditSelectedBoard,
                     );
@@ -391,9 +392,7 @@ class _DashboardScreenState extends _DashboardStateBase
                               ),
                           onSignOut:
                               () async =>
-                                  ref
-                                      .read(authSessionRepositoryProvider)
-                                      .signOut(),
+                                  ref.read(authRepositoryProvider).signOut(),
                           compact: !_workspaceDrawerExpandedContent,
                           canEditSelectedBoard: canEditSelectedBoard,
                         );

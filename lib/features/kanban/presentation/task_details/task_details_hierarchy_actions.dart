@@ -181,7 +181,7 @@ mixin _TaskDetailsHierarchyActions on _TaskDetailsStateBase {
               ? null
               : int.tryParse(controller.text.trim());
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(taskRepositoryProvider)
           .updateTask(
             taskId: currentTask.id,
             storyPoints: points,
@@ -311,7 +311,7 @@ mixin _TaskDetailsHierarchyActions on _TaskDetailsStateBase {
     if (confirmed == true && mounted) {
       if (selectedEpicId == null) {
         await ref
-            .read(kanbanRepositoryProvider)
+            .read(taskRepositoryProvider)
             .updateTask(taskId: story.id, clearParentTaskId: true);
         invalidateBoardTaskSideEffects(ref, story.boardId);
         if (mounted) {
@@ -324,7 +324,7 @@ mixin _TaskDetailsHierarchyActions on _TaskDetailsStateBase {
         }
       } else {
         await ref
-            .read(kanbanRepositoryProvider)
+            .read(taskRepositoryProvider)
             .updateTask(taskId: story.id, parentTaskId: selectedEpicId);
         invalidateBoardTaskSideEffects(ref, story.boardId);
         final assignedEpic = availableEpics.firstWhere(
@@ -369,7 +369,7 @@ mixin _TaskDetailsHierarchyActions on _TaskDetailsStateBase {
 
     if (confirmed == true && mounted) {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(taskRepositoryProvider)
           .updateTask(taskId: childStory.id, clearParentTaskId: true);
       invalidateBoardTaskSideEffects(ref, epic.boardId);
       if (mounted) {
@@ -472,7 +472,7 @@ mixin _TaskDetailsHierarchyActions on _TaskDetailsStateBase {
 
     if (selectedStoryId != null && mounted) {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(taskRepositoryProvider)
           .updateTask(taskId: selectedStoryId, parentTaskId: epic.id);
       invalidateBoardTaskSideEffects(ref, epic.boardId);
       final linkedStory = unlinkedStories.firstWhere(

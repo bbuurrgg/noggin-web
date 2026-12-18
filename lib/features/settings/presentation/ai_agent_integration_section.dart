@@ -7,7 +7,6 @@ import '../../../core/utils/friendly_error_message.dart';
 import '../../auth/data/auth_providers.dart';
 import '../../kanban/data/kanban_providers.dart';
 import '../data/api_key_repository.dart';
-import 'api_keys_section.dart';
 
 class AiAgentIntegrationSection extends ConsumerStatefulWidget {
   const AiAgentIntegrationSection({super.key});
@@ -46,14 +45,14 @@ class _AiAgentIntegrationSectionState
     setState(() => _isGeneratingKey = true);
 
     try {
-      final created = await ApiKeyRepository(
-        ref.read(supabaseClientProvider),
-      ).create(
-        userId: user.id,
-        boardId: _selectedBoardId,
-        name: 'AI Agent (VS Code / Cursor / Claude)',
-        scopes: const ['*'],
-      );
+      final created = await ref
+          .read(apiKeyRepositoryProvider)
+          .create(
+            userId: user.id,
+            boardId: _selectedBoardId,
+            name: 'AI Agent (VS Code / Cursor / Claude)',
+            scopes: const ['*'],
+          );
       final fullToken = created.token;
 
       ref.invalidate(apiKeysProvider);

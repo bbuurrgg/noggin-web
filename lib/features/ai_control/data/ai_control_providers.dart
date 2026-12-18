@@ -14,14 +14,21 @@ final onDeviceLlmTaskCommandServiceProvider =
     });
 
 final aiTaskCommandExecutorProvider = Provider<AiTaskCommandExecutor>((ref) {
-  return AiTaskCommandExecutor(ref.watch(kanbanRepositoryProvider));
+  return AiTaskCommandExecutor(
+    boards: ref.watch(boardRepositoryProvider),
+    stages: ref.watch(stageRepositoryProvider),
+    tasks: ref.watch(taskRepositoryProvider),
+  );
 });
 
 final runOnDeviceLlmTaskCommandProvider = FutureProvider.autoDispose
     .family<String, OnDeviceLlmTaskCommandRequest>((ref, request) async {
-      final repository = ref.watch(kanbanRepositoryProvider);
-      final tasks = await repository.listTasks(request.boardId);
-      final stages = await repository.listStages(request.boardId);
+      final tasks = await ref
+          .watch(taskRepositoryProvider)
+          .listTasks(request.boardId);
+      final stages = await ref
+          .watch(stageRepositoryProvider)
+          .listStages(request.boardId);
       final command = await ref
           .watch(onDeviceLlmTaskCommandServiceProvider)
           .planCommand(

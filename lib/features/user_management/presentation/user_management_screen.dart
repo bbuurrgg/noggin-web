@@ -7,7 +7,7 @@ import '../../../core/utils/avatar_image_cache.dart';
 import '../../../core/utils/friendly_error_message.dart';
 import '../../../core/widgets/app_tag.dart';
 import '../../auth/data/auth_providers.dart';
-import '../../settings/presentation/settings_screen.dart';
+import '../../profile/data/profile_repository.dart';
 import '../data/user_management_providers.dart';
 import '../domain/system_user.dart';
 

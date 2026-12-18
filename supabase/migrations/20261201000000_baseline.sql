@@ -1,149 +1,12 @@
+-- Baseline: the database schema as it stood before migrations were adopted
+-- (December 2026), taken from the former supabase/schema.sql.
+--
+-- Production already has this schema. Do NOT run this file there; mark it as
+-- applied instead:
+--   supabase migration repair --status applied 20261201000000
+-- Later migrations are applied with `supabase db push`.
+
 create extension if not exists pgcrypto;
-
-do $$
-begin
-  if to_regclass('public.boards') is null and to_regclass('public.projects') is not null then
-    alter table public.projects rename to boards;
-  end if;
-
-  if to_regclass('public.board_members') is null and to_regclass('public.project_members') is not null then
-    alter table public.project_members rename to board_members;
-  end if;
-
-  if to_regclass('public.board_invites') is null and to_regclass('public.project_invites') is not null then
-    alter table public.project_invites rename to board_invites;
-  end if;
-
-  if to_regclass('public.board_messages') is null and to_regclass('public.project_messages') is not null then
-    alter table public.project_messages rename to board_messages;
-  end if;
-
-  if to_regclass('public.board_activity') is null and to_regclass('public.project_activity') is not null then
-    alter table public.project_activity rename to board_activity;
-  end if;
-
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = 'board_members' and column_name = 'project_id'
-  ) then
-    alter table public.board_members rename column project_id to board_id;
-  end if;
-
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = 'board_invites' and column_name = 'project_id'
-  ) then
-    alter table public.board_invites rename column project_id to board_id;
-  end if;
-
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = 'stages' and column_name = 'project_id'
-  ) then
-    alter table public.stages rename column project_id to board_id;
-  end if;
-
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = 'tasks' and column_name = 'project_id'
-  ) then
-    alter table public.tasks rename column project_id to board_id;
-  end if;
-
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = 'task_comments' and column_name = 'project_id'
-  ) then
-    alter table public.task_comments rename column project_id to board_id;
-  end if;
-
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = 'board_messages' and column_name = 'project_id'
-  ) then
-    alter table public.board_messages rename column project_id to board_id;
-  end if;
-
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = 'board_activity' and column_name = 'project_id'
-  ) then
-    alter table public.board_activity rename column project_id to board_id;
-  end if;
-
-  if exists (
-    select 1 from information_schema.columns
-    where table_schema = 'public' and table_name = 'notifications' and column_name = 'project_id'
-  ) then
-    alter table public.notifications rename column project_id to board_id;
-  end if;
-
-  if exists (
-    select 1 from information_schema.tables
-    where table_schema = 'public' and table_name = 'tasks'
-  ) then
-    alter table public.tasks drop constraint if exists tasks_item_type_check;
-    alter table public.tasks add constraint tasks_item_type_check
-      check (item_type in ('task', 'story', 'epic', 'bug'));
-  end if;
-end;
-$$;
-
-drop policy if exists "Task attachments are visible for accessible projects" on storage.objects;
-drop policy if exists "Editors can upload task attachments" on storage.objects;
-drop policy if exists "Editors can update task attachments" on storage.objects;
-drop policy if exists "Editors can delete task attachments" on storage.objects;
-drop policy if exists "Projects are visible to owners and members" on public.boards;
-drop policy if exists "Users can create owned projects" on public.boards;
-drop policy if exists "Owners and editors can update projects" on public.boards;
-drop policy if exists "Owners can delete projects" on public.boards;
-drop policy if exists "Members are visible inside accessible projects" on public.board_members;
-drop policy if exists "Owners can manage members" on public.board_members;
-drop policy if exists "Invitees can accept project membership" on public.board_members;
-drop policy if exists "Invites are visible inside accessible projects" on public.board_invites;
-drop policy if exists "Owners can manage invites" on public.board_invites;
-drop policy if exists "Invitees can accept their own invites" on public.board_invites;
-drop policy if exists "Invitees can decline their own invites" on public.board_invites;
-drop policy if exists "Stages are visible inside accessible projects" on public.stages;
-drop policy if exists "Owners and editors can manage stages" on public.stages;
-drop policy if exists "Tasks are visible inside accessible projects" on public.tasks;
-drop policy if exists "Owners and editors can manage tasks" on public.tasks;
-drop policy if exists "Comments are visible inside accessible projects" on public.task_comments;
-drop policy if exists "Owners and editors can add comments" on public.task_comments;
-drop policy if exists "Comment authors can update comments" on public.task_comments;
-drop policy if exists "Comment authors and owners can delete comments" on public.task_comments;
-drop policy if exists "Messages are visible inside accessible projects" on public.board_messages;
-drop policy if exists "Project collaborators can send messages" on public.board_messages;
-drop policy if exists "Message authors can update messages" on public.board_messages;
-drop policy if exists "Message authors and owners can delete messages" on public.board_messages;
-drop policy if exists "Activity is visible inside accessible projects" on public.board_activity;
-
-drop trigger if exists project_activity_notify_members on public.board_activity;
-drop trigger if exists project_messages_notify_members on public.board_messages;
-drop trigger if exists project_invites_notify_invitee on public.board_invites;
-drop trigger if exists board_messages_notify_mentions on public.board_messages;
-drop trigger if exists task_comments_notify_mentions on public.task_comments;
-drop function if exists public.list_project_members(uuid);
-drop function if exists public.list_project_invites(uuid);
-drop function if exists public.invite_project_member_by_email(uuid, text, text);
-drop function if exists public.cancel_project_invite(uuid, uuid);
-drop function if exists public.delete_owned_project(uuid);
-drop function if exists public.remove_project_member(uuid, uuid);
-drop function if exists public.leave_project(uuid);
-drop function if exists public.update_project_member_role(uuid, uuid, text);
-drop function if exists public.list_my_pending_project_invites();
-drop function if exists public.accept_project_invite(uuid);
-drop function if exists public.decline_project_invite(uuid);
-drop function if exists public.login_email_for_username(text);
-drop function if exists public.notify_project_members(uuid, uuid, text, uuid, text, jsonb, text);
-drop function if exists public.notify_project_activity();
-drop function if exists public.notify_project_message();
-drop function if exists public.notify_project_invite();
-drop function if exists public.notify_board_mentions(uuid, uuid, text, uuid, uuid, uuid, text);
-drop function if exists public.notify_board_message_mentions();
-drop function if exists public.notify_task_comment_mentions();
-drop function if exists public.can_access_project(uuid);
-drop function if exists public.can_edit_project(uuid);
 
 create table if not exists public.boards (
   id uuid primary key default gen_random_uuid(),
@@ -2168,43 +2031,12 @@ create policy "Users can manage their own API keys"
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
--- SECURITY: API-key requests are served only by trusted backends (web/api.php,
--- mcp-server) that hold the service-role key and authorise every request with
--- public.api_board_role(). The anon role (whose key ships in the client app)
--- must never be granted table access on behalf of API keys.
-drop policy if exists "Allow api key verification" on public.api_keys;
-drop policy if exists "Allow API access to boards" on public.boards;
-drop policy if exists "Allow API access to stages" on public.stages;
-drop policy if exists "Allow API access to tasks" on public.tasks;
-drop policy if exists "Allow API access to task_comments" on public.task_comments;
-drop policy if exists "Allow uploads to task attachments bucket" on storage.objects;
-drop policy if exists "Allow public select on task attachments" on storage.objects;
 
--- Effective role of a user on a board: 'owner', 'editor', 'viewer' or null.
--- Super admins are treated as owners. Callable only by the service role.
-create or replace function public.api_board_role(
-  target_user_id uuid,
-  target_board_id uuid
-)
-returns text
-language sql
-security definer
-set search_path = public
-stable
-as $$
-  select case
-    when public.is_super_admin(target_user_id) then 'owner'
-    when exists (
-      select 1 from public.boards b
-      where b.id = target_board_id and b.owner_id = target_user_id
-    ) then 'owner'
-    else (
-      select bm.role from public.board_members bm
-      where bm.board_id = target_board_id and bm.user_id = target_user_id
-    )
-  end
-  where exists (select 1 from public.boards b where b.id = target_board_id);
-$$;
-
-revoke all on function public.api_board_role(uuid, uuid) from public, anon, authenticated;
-grant execute on function public.api_board_role(uuid, uuid) to service_role;
+-- Table access for the API roles. Older Supabase projects (production
+-- included) grant this by default; newer ones do not, so it is explicit here.
+-- Row-level security above decides which rows each role can touch.
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public
+  to anon, authenticated, service_role;
+grant usage, select on all sequences in schema public
+  to anon, authenticated, service_role;

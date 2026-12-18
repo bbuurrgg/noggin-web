@@ -56,7 +56,7 @@ mixin _DashboardBoardActions on _DashboardStateBase {
 
   void _showPendingInvites(BuildContext context) {
     ref
-        .read(kanbanRepositoryProvider)
+        .read(activityRepositoryProvider)
         .markNotificationsRead(notificationType: 'invite');
     ref.invalidate(notificationsProvider);
     showDialog<void>(
@@ -156,7 +156,7 @@ mixin _DashboardBoardActions on _DashboardStateBase {
 
     try {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(boardRepositoryProvider)
           .renameBoard(
             boardId: board.id,
             name: trimmedName,
@@ -206,7 +206,7 @@ mixin _DashboardBoardActions on _DashboardStateBase {
                   try {
                     final selectedId = ref.read(selectedBoardIdProvider);
                     await ref
-                        .read(kanbanRepositoryProvider)
+                        .read(boardRepositoryProvider)
                         .deleteBoard(board.id);
                     invalidateKanban(ref, boardId: board.id);
 
@@ -265,7 +265,7 @@ mixin _DashboardBoardActions on _DashboardStateBase {
                   try {
                     final selectedId = ref.read(selectedBoardIdProvider);
                     await ref
-                        .read(kanbanRepositoryProvider)
+                        .read(boardMembershipRepositoryProvider)
                         .leaveBoard(board.id);
                     invalidateKanban(ref, boardId: board.id);
                     invalidateBoardCollaboration(ref, board.id);

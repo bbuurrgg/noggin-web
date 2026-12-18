@@ -13,10 +13,12 @@ Done in December 2026, none of it committed or deployed yet:
   role on every board, validate input and uploads, and return generic errors.
 - The MCP server talks to the REST API with an API key
   (`CRANETASK_API_KEY` + `CRANETASK_API_URL`).
-- The migration `supabase/migrations/20261217_lock_down_api_access.sql` removes
-  the anonymous API policies. It has not been run.
+- The migration `supabase/migrations/20261217000000_lock_down_api_access.sql`
+  removes the anonymous API policies. It has not been run.
 - The app has a lighter, flat theme on every screen. Project and list icons are
   defined in `lib/core/theme/app_icons.dart`.
+- Committed in `54aec06`. Everything below marked **Done** came after it and
+  is not committed yet.
 
 **Deployment still pending:** upload `api.php`, `api.config.php` and
 `.htaccess` and configure the Node environment *first*, then run the lock-down
@@ -26,8 +28,8 @@ migration. Running the migration first breaks the API.
 
 | # | Step | Why this order |
 |---|------|----------------|
-| 1 | Commit the current work | Nothing from December is committed yet. |
-| 2 | Database migrations and RLS tests | Every later step changes the database; without migrations and tests we cannot prove the lock-down still holds. |
+| 1 | Commit the current work | **Done** (`54aec06`). |
+| 2 | Database migrations and RLS tests | **Done.** Every later step changes the database; without migrations and tests we cannot prove the lock-down still holds. |
 | 3 | API security essentials | They protect users now, and each one is a small migration plus a small API change once step 2 exists. |
 | 4 | Move business rules into the database, one area at a time | The largest maintainability gain, done gradually so the app keeps working. |
 | 5 | API usage and developer experience | Builds on a single, stable API. |
@@ -40,14 +42,23 @@ reviewable commits before starting anything else.
 
 ## 2. Database migrations and RLS tests
 
-The schema is one 2,210-line `supabase/schema.sql` plus a single migration.
+**Done:** `supabase/migrations/` starts from a baseline
+(`20261201000000_baseline.sql`), `supabase start` rebuilds the database from
+it, and 31 pgTAP tests in `supabase/tests/database/` cover the access rules
+and the new business rules. CI runs them with `supabase db lint`. Still open:
+separate dev, staging and production projects, and applying migrations from
+CI. Production steps are in ENGINEERING.md, "First rollout to production".
+
+The original assessment:
+
+The schema was one 2,210-line `supabase/schema.sql` plus a single migration.
 There is no reliable way to rebuild production, apply changes in order or roll
 one back, and the row-level security (RLS) policies, which are the real security
 boundary, are untested.
 
 - Adopt the Supabase CLI: take a baseline migration of the current production
-  schema, then one migration file per change. Keep `schema.sql` as generated
-  documentation only.
+  schema, then one migration file per change. (`schema.sql` was
+  removed; the migrations replace it.)
 - Run a local database with `supabase start` for development and tests.
 - Add pgTAP tests for the access rules: a viewer cannot edit, a non-member
   cannot see a board, anonymous users cannot read API keys, `api_board_role`
@@ -106,6 +117,13 @@ MCP server ──┘        (one source of truth, tested with pgTAP)
 **Done when:** an item created from the app, the API and the MCP server goes
 through the same database function, and only one API implementation remains.
 
+**Progress:** migration `20261218000000_board_and_item_integrity.sql` moves
+the first rules: item numbers (stored, never reused), board creation with its
+owner and stages, stage create/rename/reorder/delete as single transactions,
+case-insensitive unique stage names and reaction toggling. The app and the
+MCP server's signed-in mode use them. Next: item creation and moves, then
+`tasks.stage_id` so items stop pointing at stages by name.
+
 ## 5. API usage and developer experience
 
 - **Reference docs:** an OpenAPI spec and an interactive page at
@@ -127,15 +145,20 @@ through the same database function, and only one API implementation remains.
 
 ## 6. Flutter clean-up and operations
 
-- Put every Supabase call behind a repository. About nine UI files (sign-in,
-  settings, API keys, collaborators and others) call Supabase directly.
-- Split `supabase_kanban_repository.dart` (1,371 lines) into one repository per
-  area: boards, items, comments, members, notifications.
+- **Done:** every Supabase call is behind a repository (`AuthRepository`,
+  `ProfileRepository`, `ApiKeyRepository` and the kanban repositories). No
+  screen calls Supabase; `data` never imports `presentation`.
+- **Done:** `supabase_kanban_repository.dart` (1,371 lines) is replaced by
+  seven narrow repositories in `kanban/data/supabase/` with one row mapper.
+  The client-side item numbering, the 12-table delete fallback and the legacy
+  tag decoding are gone.
 - Generate JSON mapping for the domain models instead of writing it by hand.
-- Remove or finish the experiments: the empty `core/database/` and
-  `core/sync/` folders, the `local_hnsw` and `sqlite3` stubs, and the
-  on-device model (`flutter_gemma`, a 1,507-line service) that ships in every
-  build. Make the AI an optional module or drop it.
+- **Done:** removed the empty `core/database/` and `core/sync/` folders and
+  the README's claims about Drift and PowerSync. The `local_hnsw` and
+  `sqlite3` stubs stay: they let the web build compile `flutter_gemma` (see
+  `third_party/README.md`).
+- Still open: the on-device model (`flutter_gemma`, a 1,507-line service)
+  ships in every build. Make the AI an optional module or drop it.
 - Monitoring: the app already reports to Sentry; add the API, and carry a
   request ID from the app through to the database logs.
 - Finish the restyle details still open: the sign-in page keeps its brand

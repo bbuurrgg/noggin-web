@@ -57,10 +57,9 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
     }
 
     setState(() => _saving = true);
-    final repository = ref.read(kanbanRepositoryProvider);
 
     if (_isEditing) {
-      final canOverwrite = await _confirmOverwriteIfChanged(repository);
+      final canOverwrite = await _confirmOverwriteIfChanged();
       if (!canOverwrite) {
         if (mounted) {
           setState(() => _saving = false);
@@ -68,55 +67,65 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
         return;
       }
 
-      await repository.updateTask(
-        taskId: widget.task!.id,
-        title: title,
-        description: description,
-        status: _status,
-        priority: _priority,
-        assigneeId: _assigneeId ?? '',
-        dueAt: _dueAt,
-        clearDueAt: _dueAt == null,
-        attachmentUrls: _attachmentUrls,
-        tags: TaskTags.parse(_tagsController.text),
-        itemType: _itemType,
-        parentTaskId: _isEpic ? null : _parentTaskId,
-        clearParentTaskId:
-            _isEpic || _parentTaskId == null || _parentTaskId!.isEmpty,
-        storyPoints: _isStory ? _storyPoints : null,
-        clearStoryPoints: !_isStory || _storyPoints == null,
-        acceptanceCriteria:
-            _isStory ? _acceptanceCriteria : const <StoryAcceptanceCriterion>[],
-      );
+      await ref
+          .read(taskRepositoryProvider)
+          .updateTask(
+            taskId: widget.task!.id,
+            title: title,
+            description: description,
+            status: _status,
+            priority: _priority,
+            assigneeId: _assigneeId ?? '',
+            dueAt: _dueAt,
+            clearDueAt: _dueAt == null,
+            attachmentUrls: _attachmentUrls,
+            tags: TaskTags.parse(_tagsController.text),
+            itemType: _itemType,
+            parentTaskId: _isEpic ? null : _parentTaskId,
+            clearParentTaskId:
+                _isEpic || _parentTaskId == null || _parentTaskId!.isEmpty,
+            storyPoints: _isStory ? _storyPoints : null,
+            clearStoryPoints: !_isStory || _storyPoints == null,
+            acceptanceCriteria:
+                _isStory
+                    ? _acceptanceCriteria
+                    : const <StoryAcceptanceCriterion>[],
+          );
 
       // Post any pending comment before closing.
       final pendingComment = _commentController.text.trim();
       if (!_postingComment && pendingComment.isNotEmpty) {
         _commentController.clear();
-        await repository.addTaskComment(
-          boardId: widget.boardId,
-          taskId: widget.task!.id,
-          body: pendingComment,
-          commentId: const Uuid().v4(),
-        );
+        await ref
+            .read(commentRepositoryProvider)
+            .addTaskComment(
+              boardId: widget.boardId,
+              taskId: widget.task!.id,
+              body: pendingComment,
+              commentId: const Uuid().v4(),
+            );
       }
     } else {
-      await repository.createTask(
-        boardId: widget.boardId,
-        title: title,
-        description: description,
-        status: _status,
-        priority: _priority,
-        assigneeId: _assigneeId,
-        dueAt: _dueAt,
-        tags: TaskTags.parse(_tagsController.text),
-        itemType: _itemType,
-        parentTaskId: _isEpic ? null : _parentTaskId,
-        storyPoints: _isStory ? _storyPoints : null,
-        acceptanceCriteria:
-            _isStory ? _acceptanceCriteria : const <StoryAcceptanceCriterion>[],
-        attachmentUrls: _attachmentUrls,
-      );
+      await ref
+          .read(taskRepositoryProvider)
+          .createTask(
+            boardId: widget.boardId,
+            title: title,
+            description: description,
+            status: _status,
+            priority: _priority,
+            assigneeId: _assigneeId,
+            dueAt: _dueAt,
+            tags: TaskTags.parse(_tagsController.text),
+            itemType: _itemType,
+            parentTaskId: _isEpic ? null : _parentTaskId,
+            storyPoints: _isStory ? _storyPoints : null,
+            acceptanceCriteria:
+                _isStory
+                    ? _acceptanceCriteria
+                    : const <StoryAcceptanceCriterion>[],
+            attachmentUrls: _attachmentUrls,
+          );
     }
     invalidateBoardTaskSideEffects(ref, widget.boardId);
 
@@ -125,13 +134,15 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
     }
   }
 
-  Future<bool> _confirmOverwriteIfChanged(KanbanRepository repository) async {
+  Future<bool> _confirmOverwriteIfChanged() async {
     final originalTask = widget.task;
     if (originalTask == null) {
       return true;
     }
 
-    final tasks = await repository.listTasks(originalTask.boardId);
+    final tasks = await ref
+        .read(taskRepositoryProvider)
+        .listTasks(originalTask.boardId);
     KanbanTask? latestTask;
     for (final task in tasks) {
       if (task.id == originalTask.id) {
@@ -210,7 +221,7 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
 
     setState(() => _deleting = true);
     try {
-      await ref.read(kanbanRepositoryProvider).deleteTask(task.id);
+      await ref.read(taskRepositoryProvider).deleteTask(task.id);
       invalidateBoardTaskSideEffects(ref, widget.boardId);
       if (mounted) {
         Navigator.of(context).pop();
@@ -265,20 +276,20 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
 
     setState(() => _uploadingAttachment = true);
     try {
-      final repository = ref.read(kanbanRepositoryProvider);
-      final url = await repository.uploadTaskAttachment(
-        boardId: widget.boardId,
-        taskId: _draftTaskId,
-        fileName: file.name,
-        bytes: bytes,
-        contentType: _imageContentType(file.extension),
-      );
+      final url = await ref
+          .read(taskRepositoryProvider)
+          .uploadTaskAttachment(
+            boardId: widget.boardId,
+            taskId: _draftTaskId,
+            fileName: file.name,
+            bytes: bytes,
+            contentType: _imageContentType(file.extension),
+          );
       final nextUrls = [..._attachmentUrls, url];
       if (_isEditing && widget.task != null) {
-        await repository.updateTask(
-          taskId: widget.task!.id,
-          attachmentUrls: nextUrls,
-        );
+        await ref
+            .read(taskRepositoryProvider)
+            .updateTask(taskId: widget.task!.id, attachmentUrls: nextUrls);
         invalidateBoardTaskSideEffects(ref, widget.boardId);
       }
       if (!mounted) {
@@ -350,7 +361,7 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
     setState(() => _attachmentUrls = nextUrls);
     if (_isEditing && widget.task != null) {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(taskRepositoryProvider)
           .updateTask(taskId: widget.task!.id, attachmentUrls: nextUrls);
       invalidateBoardTaskSideEffects(ref, widget.boardId);
     }
@@ -375,7 +386,7 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
     setState(() => _runningAi = true);
     try {
       final stages = await ref
-          .read(kanbanRepositoryProvider)
+          .read(stageRepositoryProvider)
           .listStages(widget.boardId);
       final command = await ref
           .read(onDeviceLlmTaskCommandServiceProvider)
@@ -427,7 +438,7 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
           _descriptionController.clear();
           break;
         case AiTaskCommandType.delete:
-          await ref.read(kanbanRepositoryProvider).deleteTask(task.id);
+          await ref.read(taskRepositoryProvider).deleteTask(task.id);
           invalidateBoardTaskSideEffects(ref, widget.boardId);
           if (mounted) Navigator.of(context).pop();
           break;
@@ -565,7 +576,7 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
     _commentController.clear();
     try {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(commentRepositoryProvider)
           .addTaskComment(
             boardId: widget.boardId,
             taskId: task.id,
@@ -594,7 +605,7 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
     if (!_canModify) {
       return;
     }
-    await ref.read(kanbanRepositoryProvider).deleteTaskComment(comment.id);
+    await ref.read(commentRepositoryProvider).deleteTaskComment(comment.id);
     ref.invalidate(taskCommentsProvider(comment.taskId));
   }
 

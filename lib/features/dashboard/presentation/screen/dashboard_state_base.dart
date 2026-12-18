@@ -40,7 +40,7 @@ abstract class _DashboardStateBase extends ConsumerState<DashboardScreen>
 
   Future<void> _openDeepLinkedTask(String boardId, String taskId) async {
     try {
-      final tasks = await ref.read(kanbanRepositoryProvider).listTasks(boardId);
+      final tasks = await ref.read(taskRepositoryProvider).listTasks(boardId);
       final task = tasks.where((t) => t.id == taskId).firstOrNull;
       if (!mounted || task == null) return;
       final canEdit = ref.read(canEditBoardProvider(boardId)).value ?? false;
@@ -107,7 +107,7 @@ abstract class _DashboardStateBase extends ConsumerState<DashboardScreen>
     _resumeRefreshInFlight = true;
     _lastResumeRefreshAt = now;
     try {
-      await ref.read(authSessionRepositoryProvider).refreshSession();
+      await ref.read(authRepositoryProvider).refreshSession();
 
       if (!mounted) {
         return;

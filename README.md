@@ -1,89 +1,85 @@
 # Noggin
 
-> Architecture, security model, release steps and roadmap: [docs/ENGINEERING.md](docs/ENGINEERING.md).
->
-> Plan for the API, security and architecture work: [docs/DEC2026-direction.md](docs/DEC2026-direction.md).
+A collaborative kanban and work-tracking app for teams: boards and lists,
+stories, epics, bugs and tasks, comments, board chat, notifications, an
+on-device AI assistant and a REST/MCP API for automation.
 
-Offline-AI-assisted kanban scaffold built with Flutter, Material 3, Riverpod code generation, Drift, PowerSync, Supabase, and `speech_to_text`.
+- Architecture, security model and release steps: [docs/ENGINEERING.md](docs/ENGINEERING.md)
+- Plan for the current work: [docs/DEC2026-direction.md](docs/DEC2026-direction.md)
+- API: [REST guide](docs/rest_api_guide.md), [MCP guide](docs/mcp_connector_guide.md)
 
-## `lib/` Structure
+## Stack
+
+| Part | Technology |
+| --- | --- |
+| App (Android, iOS, web, Windows) | Flutter 3, Material 3, Riverpod |
+| Backend | Supabase: Postgres with row-level security, Auth, Realtime, Storage |
+| APIs | PHP (`web/api.php`) for shared hosting, Node (`mcp-server/`) for the REST and MCP servers |
+| On-device AI | `flutter_gemma` with a local `.task` / `.litertlm` model |
+
+## Project layout
 
 ```text
 lib/
-  main.dart
-  src/
-    app.dart
-  core/
-    config/
-      supabase_config.dart
-    database/
-      app_database.dart
-    sync/
-      powersync_schema.dart
-    theme/
-      app_theme.dart
-  features/
-    ai_control/
-      data/
-        ai_control_providers.dart
-        on_device_llm_task_command_service.dart
-      domain/
-        ai_task_command.dart
-        ai_task_command_executor.dart
-      presentation/
-        ai_command_sheet.dart
-    dashboard/
-      presentation/
-        dashboard_screen.dart
-    kanban/
-      data/
-        drift_kanban_repository.dart
-        kanban_providers.dart
-      domain/
-        kanban_task.dart
-        kanban_repository.dart
-        task_status.dart
-      presentation/
-        kanban_board.dart
+  main.dart, src/app.dart      app start-up, routing and theme
+  core/                        config, theme, shared widgets and helpers
+  features/<feature>/
+    domain/                    models and repository interfaces (no Flutter, no Supabase)
+    data/                      Supabase implementations and Riverpod providers
+    presentation/              screens and widgets
+supabase/
+  migrations/                  every database change, in order
+  tests/database/              pgTAP tests for access rules and business rules
+mcp-server/                    Node REST API and MCP server
+web/                           PHP REST API
+third_party/                   web-build shims (see third_party/README.md)
 ```
 
-## Database Schema
+Widgets never call Supabase directly. They use a narrow repository
+(`boardRepositoryProvider`, `taskRepositoryProvider`, …) so tests can swap in
+fakes and the backend can change in one place.
 
-`Boards` and `Tasks` are defined in `lib/core/database/app_database.dart`.
-`Tasks.status` stores one of `todo`, `in_progress`, or `done`, displayed as To Do, In Progress, and Done.
-
-## Generate Code
+## Getting started
 
 ```sh
 flutter pub get
-dart run build_runner build --delete-conflicting-outputs
 flutter run
 ```
 
-## Supabase
-
-Supabase is initialized in `lib/main.dart` using `lib/core/config/supabase_config.dart`.
-The checked-in defaults point at the provided board URL and publishable key. Override them per environment with:
+The app connects to the Supabase project in
+`lib/core/config/supabase_config.dart`. Point it at another project with:
 
 ```sh
-flutter run --dart-define=SUPABASE_URL=https://your-board.supabase.co --dart-define=SUPABASE_ANON_KEY=your-publishable-key
+flutter run --dart-define=SUPABASE_URL=https://<project>.supabase.co --dart-define=SUPABASE_ANON_KEY=<publishable key>
 ```
 
-## Offline AI Commands
+### Local database
 
-On-device command planning is available from the sparkle button in the bottom bar.
-The first time you open the AI sheet, choose a local `.task` or `.litertlm`
-model file. After it is installed, task commands and board analysis run on the
-device without an AI server.
+Needs Docker and the Supabase CLI.
 
 ```sh
-flutter run
+supabase start      # runs Postgres and applies supabase/migrations
+supabase test db    # runs the pgTAP tests
+supabase db reset   # rebuilds the local database from the migrations
 ```
 
-Recommended starter model: FunctionGemma 270M `.task`, because it is small
-enough for phones and good at structured command output.
+### Checks
 
-## Platform Permissions
+```sh
+dart format lib test
+flutter analyze --fatal-infos
+flutter test
+```
 
-Android microphone permission is in `android/app/src/main/AndroidManifest.xml`.
-iOS microphone and speech-recognition usage descriptions are in `ios/Runner/Info.plist`.
+CI runs these, the database tests and the API checks on every push.
+
+## On-device AI
+
+Open the AI sheet from the sparkle button and pick a local `.task` or
+`.litertlm` model file once. Commands and board analysis then run on the
+device. FunctionGemma 270M is a good small model for phones.
+
+## Platform permissions
+
+Microphone and speech recognition: `android/app/src/main/AndroidManifest.xml`
+and `ios/Runner/Info.plist`.

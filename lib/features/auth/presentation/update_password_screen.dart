@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/utils/friendly_error_message.dart';
 import '../data/auth_providers.dart';
+import '../data/auth_repository.dart';
 
 /// Shown after the user opens a password-reset link from their email.
 class UpdatePasswordScreen extends ConsumerStatefulWidget {
@@ -45,10 +45,7 @@ class _UpdatePasswordScreenState extends ConsumerState<UpdatePasswordScreen> {
       _error = null;
     });
     try {
-      await ref
-          .read(supabaseClientProvider)
-          .auth
-          .updateUser(UserAttributes(password: password));
+      await ref.read(authRepositoryProvider).updatePassword(password);
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
@@ -63,7 +60,7 @@ class _UpdatePasswordScreenState extends ConsumerState<UpdatePasswordScreen> {
 
   Future<void> _cancel() async {
     ref.read(passwordRecoveryProvider.notifier).state = false;
-    await ref.read(supabaseClientProvider).auth.signOut();
+    await ref.read(authRepositoryProvider).signOut();
   }
 
   @override

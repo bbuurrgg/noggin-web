@@ -8,68 +8,12 @@ import '../../../core/theme/theme_mode_controller.dart';
 import '../../../core/utils/avatar_image_cache.dart';
 import '../../../core/utils/friendly_error_message.dart';
 import '../../auth/data/auth_providers.dart';
+import '../../auth/data/auth_repository.dart';
 import '../../kanban/data/kanban_providers.dart';
+import '../../profile/data/profile_repository.dart';
+import '../../profile/domain/user_profile.dart';
 import 'ai_agent_integration_section.dart';
 import 'api_keys_section.dart';
-
-final currentUserProfileProvider = FutureProvider.autoDispose<UserProfile?>((
-  ref,
-) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) {
-    return null;
-  }
-
-  final row =
-      await ref
-          .watch(supabaseClientProvider)
-          .from('user_profiles')
-          .select(
-            'user_id, username, display_name, avatar_url, is_super_admin, system_role',
-          )
-          .eq('user_id', user.id)
-          .maybeSingle();
-
-  if (row == null) {
-    return null;
-  }
-
-  return UserProfile.fromRow(row);
-});
-
-class UserProfile {
-  const UserProfile({
-    required this.userId,
-    required this.username,
-    required this.displayName,
-    this.avatarUrl,
-    this.isSuperAdmin = false,
-    this.systemRole = 'member',
-  });
-
-  final String userId;
-  final String username;
-  final String displayName;
-  final String? avatarUrl;
-  final bool isSuperAdmin;
-  final String systemRole;
-
-  bool get isElevatedAdmin =>
-      isSuperAdmin || systemRole == 'super_admin' || systemRole == 'admin';
-
-  factory UserProfile.fromRow(Map<String, dynamic> row) {
-    final role = (row['system_role'] as String? ?? 'member').toLowerCase();
-    final isSuper = (row['is_super_admin'] as bool?) ?? (role == 'super_admin');
-    return UserProfile(
-      userId: row['user_id'] as String,
-      username: row['username'] as String? ?? '',
-      displayName: row['display_name'] as String? ?? '',
-      avatarUrl: row['avatar_url'] as String?,
-      isSuperAdmin: isSuper,
-      systemRole: role,
-    );
-  }
-}
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -317,10 +261,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     setState(() => _savingProfile = true);
     try {
       await ref
-          .read(supabaseClientProvider)
-          .from('user_profiles')
-          .update({'display_name': displayName, 'username': username})
-          .eq('user_id', user.id);
+          .read(profileRepositoryProvider)
+          .updateNames(
+            userId: user.id,
+            displayName: displayName,
+            username: username,
+          );
 
       ref.invalidate(currentUserProfileProvider);
       ref.invalidate(boardMembersProvider);
@@ -368,38 +314,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       return;
     }
 
-    final extension =
-        (file.extension?.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '') ??
-                'jpg')
-            .trim();
-    final safeExtension = extension.isEmpty ? 'jpg' : extension;
-    final contentType =
-        safeExtension == 'png'
-            ? 'image/png'
-            : safeExtension == 'webp'
-            ? 'image/webp'
-            : safeExtension == 'gif'
-            ? 'image/gif'
-            : 'image/jpeg';
-    final path =
-        '${user.id}/avatar-${DateTime.now().millisecondsSinceEpoch}.$safeExtension';
-
     setState(() => _uploadingAvatar = true);
     try {
-      final client = ref.read(supabaseClientProvider);
-      await client.storage
-          .from('avatars')
-          .uploadBinary(
-            path,
-            bytes,
-            fileOptions: FileOptions(contentType: contentType, upsert: true),
+      await ref
+          .read(profileRepositoryProvider)
+          .uploadAvatar(
+            userId: user.id,
+            bytes: bytes,
+            extension: file.extension ?? 'jpg',
           );
-      final avatarUrl = client.storage.from('avatars').getPublicUrl(path);
-
-      await client
-          .from('user_profiles')
-          .update({'avatar_url': avatarUrl})
-          .eq('user_id', user.id);
 
       AvatarImageCache.evict(previousAvatarUrl);
       ref.invalidate(currentUserProfileProvider);
@@ -434,15 +357,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     setState(() => _connectingGoogleDrive = true);
     try {
-      final launched = await ref
-          .read(supabaseClientProvider)
-          .auth
-          .linkIdentity(
-            OAuthProvider.google,
-            redirectTo: GoogleDriveConfig.oauthRedirectUrl,
-            scopes: GoogleDriveConfig.oauthScopes,
-            queryParams: GoogleDriveConfig.oauthQueryParams,
-          );
+      final launched = await ref.read(authRepositoryProvider).linkGoogleDrive();
 
       if (!mounted) {
         return;

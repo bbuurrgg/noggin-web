@@ -76,7 +76,7 @@ class _BoardChatSheetState extends ConsumerState<BoardChatSheet> {
     }
 
     await ref
-        .read(kanbanRepositoryProvider)
+        .read(activityRepositoryProvider)
         .markNotificationsRead(
           boardId: widget.boardId,
           notificationType: 'chat',
@@ -99,7 +99,7 @@ class _BoardChatSheetState extends ConsumerState<BoardChatSheet> {
     _pendingMessageId = messageId;
     try {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(boardChatRepositoryProvider)
           .addBoardMessage(
             boardId: widget.boardId,
             body: body,
@@ -189,7 +189,7 @@ class _BoardChatSheetState extends ConsumerState<BoardChatSheet> {
             : 0.0;
     try {
       final older = await ref
-          .read(kanbanRepositoryProvider)
+          .read(boardChatRepositoryProvider)
           .listBoardMessages(
             boardId: widget.boardId,
             before: allMessages.first.createdAt,
@@ -526,7 +526,9 @@ class _BoardChatSheetState extends ConsumerState<BoardChatSheet> {
     }
 
     try {
-      await ref.read(kanbanRepositoryProvider).deleteBoardMessage(message.id);
+      await ref
+          .read(boardChatRepositoryProvider)
+          .deleteBoardMessage(message.id);
       if (mounted) {
         setState(() {
           _olderMessages.removeWhere(
@@ -553,7 +555,7 @@ class _BoardChatSheetState extends ConsumerState<BoardChatSheet> {
   Future<void> _toggleReaction(KanbanBoardMessage message, String emoji) async {
     try {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(boardChatRepositoryProvider)
           .toggleBoardMessageReaction(
             boardId: widget.boardId,
             messageId: message.id,

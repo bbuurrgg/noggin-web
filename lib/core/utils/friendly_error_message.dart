@@ -150,7 +150,7 @@ String _databaseMessage(PostgrestException error) {
   if (text.contains('schema cache') ||
       text.contains('could not find the function') ||
       text.contains('function') && text.contains('does not exist')) {
-    return 'Supabase is missing the latest app schema. Apply schema.sql, then try again.';
+    return 'This feature needs a server update that has not been installed yet. Please try again later or contact your administrator.';
   }
 
   if (text.contains('only the board owner can invite collaborators')) {
@@ -223,14 +223,14 @@ String _storageMessage(StorageException error, {String? fallback}) {
   if (text.contains('bucket not found') ||
       text.contains('not found') && text.contains('bucket') ||
       text.contains('404')) {
-    return 'Supabase is missing the avatars storage bucket. Apply the latest schema.sql, then try again.';
+    return 'Profile photos are not set up on the server yet. Please contact your administrator.';
   }
 
   if (text.contains('row-level security') ||
       text.contains('permission') ||
       text.contains('unauthorized') ||
       text.contains('403')) {
-    return 'Avatar upload is blocked by Supabase storage policies. Apply the latest schema.sql, then try again.';
+    return 'You do not have permission to upload a profile photo. Please contact your administrator.';
   }
 
   if (text.contains('payload too large') ||

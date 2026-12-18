@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/data/auth_providers.dart';
-import '../../settings/presentation/settings_screen.dart';
+import '../../profile/data/profile_repository.dart';
 import '../domain/system_board.dart';
 import '../domain/system_user.dart';
 import 'user_management_repository.dart';

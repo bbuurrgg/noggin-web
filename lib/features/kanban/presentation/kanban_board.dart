@@ -266,9 +266,10 @@ class _KanbanBoardViewState extends ConsumerState<KanbanBoardView> {
                             setState(() => _optimisticStages = items);
                             try {
                               await ref
-                                  .read(kanbanRepositoryProvider)
+                                  .read(stageRepositoryProvider)
                                   .reorderStages(
-                                    items.map((s) => s.id).toList(),
+                                    boardId: widget.boardId,
+                                    stageIds: items.map((s) => s.id).toList(),
                                   );
                               await Future<void>.delayed(
                                 const Duration(milliseconds: 250),

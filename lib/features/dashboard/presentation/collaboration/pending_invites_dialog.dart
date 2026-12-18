@@ -27,7 +27,7 @@ class _PendingInvitesDialogState extends ConsumerState<PendingInvitesDialog> {
     setState(() => _busyInviteIds.add(invite.id));
     try {
       final boardId = await ref
-          .read(kanbanRepositoryProvider)
+          .read(boardMembershipRepositoryProvider)
           .acceptBoardInvite(invite.id);
       ref.read(selectedBoardIdProvider.notifier).state = boardId;
       invalidateKanban(ref, boardId: boardId);
@@ -67,7 +67,9 @@ class _PendingInvitesDialogState extends ConsumerState<PendingInvitesDialog> {
 
     setState(() => _busyInviteIds.add(invite.id));
     try {
-      await ref.read(kanbanRepositoryProvider).declineBoardInvite(invite.id);
+      await ref
+          .read(boardMembershipRepositoryProvider)
+          .declineBoardInvite(invite.id);
       ref.invalidate(pendingBoardInvitesProvider);
       ref.invalidate(notificationsProvider);
 

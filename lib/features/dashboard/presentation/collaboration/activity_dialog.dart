@@ -61,7 +61,7 @@ class _ActivityDialogState extends ConsumerState<ActivityDialog> {
     setState(() => _loadingOlder = true);
     try {
       final older = await ref
-          .read(kanbanRepositoryProvider)
+          .read(activityRepositoryProvider)
           .listBoardActivity(
             boardId: widget.boardId,
             before: allEvents.last.createdAt,

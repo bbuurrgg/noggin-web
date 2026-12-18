@@ -44,19 +44,15 @@ export class SupabaseBackend implements CraneTaskBackend {
   }
 
   async createWorkspace(input: { name: string; board_type: WorkspaceType; stages: string[] }): Promise<ItemSummary> {
-    const ownerId = this.requireUser();
-    const { data: board, error } = await this.client
-      .from('boards')
-      .insert({ name: input.name, board_type: input.board_type, owner_id: ownerId })
-      .select('id, name')
-      .single();
-    if (error || !board) throw new BackendError(`Failed to create workspace: ${error?.message}`);
-
-    const { error: stageError } = await this.client
-      .from('stages')
-      .insert(input.stages.map((name, index) => ({ board_id: board.id, name, sort_order: index })));
-    if (stageError) throw new BackendError(`Workspace created but stages failed: ${stageError.message}`);
-    return { id: board.id, title: board.name };
+    this.requireUser();
+    // One transaction: board, owner membership and stages.
+    const { data: boardId, error } = await this.client.rpc('create_board', {
+      board_name: input.name,
+      board_kind: input.board_type,
+      stage_names: input.stages,
+    });
+    if (error || !boardId) throw new BackendError(`Failed to create workspace: ${error?.message}`);
+    return { id: boardId as string, title: input.name.trim() };
   }
 
   async deleteWorkspace(workspaceId: string): Promise<void> {

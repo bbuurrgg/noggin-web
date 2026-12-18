@@ -121,7 +121,7 @@ mixin _TaskDetailsSidebar
                                             final messenger =
                                                 ScaffoldMessenger.of(context);
                                             await ref
-                                                .read(kanbanRepositoryProvider)
+                                                .read(taskRepositoryProvider)
                                                 .updateTask(
                                                   taskId: task.id,
                                                   clearParentTaskId: true,

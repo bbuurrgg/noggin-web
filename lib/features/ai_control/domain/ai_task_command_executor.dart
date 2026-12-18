@@ -1,10 +1,20 @@
-import '../../kanban/domain/kanban_repository.dart';
+import '../../kanban/domain/repositories/board_repository.dart';
+import '../../kanban/domain/repositories/stage_repository.dart';
+import '../../kanban/domain/repositories/task_repository.dart';
 import 'ai_task_command.dart';
 
 class AiTaskCommandExecutor {
-  const AiTaskCommandExecutor(this._repository);
+  const AiTaskCommandExecutor({
+    required BoardRepository boards,
+    required StageRepository stages,
+    required TaskRepository tasks,
+  }) : _boards = boards,
+       _stages = stages,
+       _tasks = tasks;
 
-  final KanbanRepository _repository;
+  final BoardRepository _boards;
+  final StageRepository _stages;
+  final TaskRepository _tasks;
 
   Future<AiTaskCommandResult> execute(AiTaskCommand command) async {
     switch (command.type) {
@@ -47,7 +57,7 @@ class AiTaskCommandExecutor {
             message: 'The on-device AI did not provide a board name.',
           );
         }
-        await _repository.createBoard(
+        await _boards.createBoard(
           name: title,
           description: command.description,
         );
@@ -63,7 +73,7 @@ class AiTaskCommandExecutor {
             message: 'The on-device AI did not provide a board rename.',
           );
         }
-        await _repository.renameBoard(boardId: command.boardId, name: title);
+        await _boards.renameBoard(boardId: command.boardId, name: title);
         return AiTaskCommandResult(
           success: true,
           message: command.message ?? 'Renamed board to "$title".',
@@ -78,7 +88,7 @@ class AiTaskCommandExecutor {
                 'The on-device AI did not provide enough details to create a task.',
           );
         }
-        await _repository.createTask(
+        await _tasks.createTask(
           boardId: command.boardId,
           title: title,
           description: command.description,
@@ -107,7 +117,7 @@ class AiTaskCommandExecutor {
                 ? 'To Do'
                 : command.status!;
         for (final title in titles) {
-          await _repository.createTask(
+          await _tasks.createTask(
             boardId: command.boardId,
             title: title,
             description: command.description,
@@ -132,7 +142,7 @@ class AiTaskCommandExecutor {
                 'The on-device AI did not choose a destination stage.',
           );
         }
-        await _repository.moveTask(taskId: command.taskId, status: status);
+        await _tasks.moveTask(taskId: command.taskId, status: status);
         return AiTaskCommandResult(
           success: true,
           message: command.message ?? 'Moved task to $status.',
@@ -150,7 +160,7 @@ class AiTaskCommandExecutor {
             message: 'The on-device AI did not provide an edit.',
           );
         }
-        await _repository.updateTask(
+        await _tasks.updateTask(
           taskId: command.taskId,
           title: command.title,
           description: command.description,
@@ -165,7 +175,7 @@ class AiTaskCommandExecutor {
         if (taskCheck != null) {
           return taskCheck;
         }
-        await _repository.clearTaskDescription(command.taskId);
+        await _tasks.clearTaskDescription(command.taskId);
         return AiTaskCommandResult(
           success: true,
           message: command.message ?? 'Cleared task description.',
@@ -175,7 +185,7 @@ class AiTaskCommandExecutor {
         if (taskCheck != null) {
           return taskCheck;
         }
-        await _repository.deleteTask(command.taskId);
+        await _tasks.deleteTask(command.taskId);
         return AiTaskCommandResult(
           success: true,
           message: command.message ?? 'Deleted task.',
@@ -189,10 +199,7 @@ class AiTaskCommandExecutor {
                 'The on-device AI did not provide enough details to add a stage.',
           );
         }
-        await _repository.createStage(
-          boardId: command.boardId,
-          name: stageName,
-        );
+        await _stages.createStage(boardId: command.boardId, name: stageName);
         return AiTaskCommandResult(
           success: true,
           message: command.message ?? 'Added stage "$stageName".',

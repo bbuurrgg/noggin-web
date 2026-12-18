@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/utils/friendly_error_message.dart';
-import '../data/auth_providers.dart';
+import '../data/auth_repository.dart';
 
 /// Set to `false` at any time to revert to the original login design.
 const bool _useTempDesign = true;
@@ -48,30 +47,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
     setState(() => _submitting = true);
     try {
-      final client = ref.read(supabaseClientProvider);
-      final auth = client.auth;
+      final auth = ref.read(authRepositoryProvider);
       if (_isSignUp) {
-        await auth.signUp(
+        final outcome = await auth.signUp(
           email: identity,
           password: password,
-          emailRedirectTo: authRedirectUrl,
-          data: {'username': username.toLowerCase(), 'display_name': username},
+          username: username,
         );
-      } else {
-        final email = await _emailForSignInIdentity(client, identity);
-        if (email == null || email.isEmpty) {
-          _showMessage('Invalid username/email or password.', isError: true);
-          return;
+        if (mounted && outcome == SignUpOutcome.confirmationRequired) {
+          _showMessage('Check your email to confirm your account.');
         }
-        await auth.signInWithPassword(email: email, password: password);
-      }
-
-      if (!mounted) {
-        return;
-      }
-
-      if (_isSignUp && auth.currentUser == null) {
-        _showMessage('Check your email to confirm your account.');
+      } else {
+        await auth.signIn(identity: identity, password: password);
       }
     } catch (error) {
       if (!mounted) {
@@ -100,6 +87,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         var sending = false;
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            Future<void> submit() async {
+              final email = resetEmailController.text.trim();
+              if (email.isEmpty) return;
+              setDialogState(() => sending = true);
+              await ref.read(authRepositoryProvider).sendPasswordReset(email);
+              if (context.mounted) Navigator.of(context).pop(true);
+            }
+
             return AlertDialog(
               title: const Text('Reset Password'),
               content: Column(
@@ -121,30 +116,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         borderSide: BorderSide.none,
                       ),
                     ),
-                    onSubmitted:
-                        sending
-                            ? null
-                            : (_) async {
-                              final email = resetEmailController.text.trim();
-                              if (email.isEmpty) return;
-                              setDialogState(() => sending = true);
-                              try {
-                                await ref
-                                    .read(supabaseClientProvider)
-                                    .auth
-                                    .resetPasswordForEmail(
-                                      email,
-                                      redirectTo: authRedirectUrl,
-                                    );
-                                if (context.mounted) {
-                                  Navigator.of(context).pop(true);
-                                }
-                              } catch (error) {
-                                if (context.mounted) {
-                                  Navigator.of(context).pop(true);
-                                }
-                              }
-                            },
+                    onSubmitted: sending ? null : (_) => submit(),
                   ),
                 ],
               ),
@@ -155,32 +127,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
-                  onPressed:
-                      sending
-                          ? null
-                          : () async {
-                            final email = resetEmailController.text.trim();
-                            if (email.isEmpty) return;
-                            setDialogState(() => sending = true);
-                            try {
-                              await ref
-                                  .read(supabaseClientProvider)
-                                  .auth
-                                  .resetPasswordForEmail(
-                                    email,
-                                    redirectTo: authRedirectUrl,
-                                  );
-                              if (context.mounted) {
-                                Navigator.of(context).pop(true);
-                              }
-                            } catch (error) {
-                              // Show success even on error to avoid leaking
-                              // whether the email exists.
-                              if (context.mounted) {
-                                Navigator.of(context).pop(true);
-                              }
-                            }
-                          },
+                  onPressed: sending ? null : submit,
                   child:
                       sending
                           ? const SizedBox.square(
@@ -201,21 +148,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     if (sent == true && mounted) {
       _showMessage('If that email is registered, a reset link has been sent.');
     }
-  }
-
-  Future<String?> _emailForSignInIdentity(
-    SupabaseClient client,
-    String identity,
-  ) async {
-    if (identity.contains('@')) {
-      return identity;
-    }
-
-    final email = await client.rpc<dynamic>(
-      'login_email_for_username',
-      params: {'target_username': identity},
-    );
-    return email as String?;
   }
 
   bool _isValidUsername(String username) {

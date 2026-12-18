@@ -106,25 +106,28 @@ class _NewBoardDialogState extends ConsumerState<NewBoardDialog> {
     final description = _descriptionController.text.trim();
 
     setState(() => _submitting = true);
-    final repo = ref.read(kanbanRepositoryProvider);
     final messenger = ScaffoldMessenger.of(context);
 
     try {
-      final boardId = await repo.createBoard(
-        name: name,
-        description: description.isEmpty ? null : description,
-        boardType: _boardType,
-      );
+      final boardId = await ref
+          .read(boardRepositoryProvider)
+          .createBoard(
+            name: name,
+            description: description.isEmpty ? null : description,
+            boardType: _boardType,
+          );
 
       int invitedCount = 0;
       final failedEmails = <String>[];
       for (final collab in _collaborators) {
         try {
-          await repo.inviteBoardMember(
-            boardId: boardId,
-            email: collab.email,
-            role: collab.role,
-          );
+          await ref
+              .read(boardMembershipRepositoryProvider)
+              .inviteBoardMember(
+                boardId: boardId,
+                email: collab.email,
+                role: collab.role,
+              );
           invitedCount++;
         } catch (_) {
           failedEmails.add(collab.email);

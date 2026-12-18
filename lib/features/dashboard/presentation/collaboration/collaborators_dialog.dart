@@ -40,7 +40,7 @@ class _CollaboratorsDialogState extends ConsumerState<CollaboratorsDialog> {
     setState(() => _submitting = true);
     try {
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(boardMembershipRepositoryProvider)
           .inviteBoardMember(
             boardId: widget.board.id,
             email: email,
@@ -114,7 +114,7 @@ class _CollaboratorsDialogState extends ConsumerState<CollaboratorsDialog> {
     }
 
     await ref
-        .read(kanbanRepositoryProvider)
+        .read(boardMembershipRepositoryProvider)
         .removeBoardMember(boardId: widget.board.id, userId: member.userId);
     _invalidateCollaboration();
   }
@@ -131,7 +131,9 @@ class _CollaboratorsDialogState extends ConsumerState<CollaboratorsDialog> {
     }
 
     final selectedId = ref.read(selectedBoardIdProvider);
-    await ref.read(kanbanRepositoryProvider).leaveBoard(widget.board.id);
+    await ref
+        .read(boardMembershipRepositoryProvider)
+        .leaveBoard(widget.board.id);
     invalidateKanban(ref, boardId: widget.board.id);
     invalidateBoardCollaboration(ref, widget.board.id);
 
@@ -150,7 +152,7 @@ class _CollaboratorsDialogState extends ConsumerState<CollaboratorsDialog> {
     }
 
     await ref
-        .read(kanbanRepositoryProvider)
+        .read(boardMembershipRepositoryProvider)
         .updateBoardMemberRole(
           boardId: widget.board.id,
           userId: member.userId,
@@ -170,7 +172,7 @@ class _CollaboratorsDialogState extends ConsumerState<CollaboratorsDialog> {
     }
 
     await ref
-        .read(kanbanRepositoryProvider)
+        .read(boardMembershipRepositoryProvider)
         .cancelBoardInvite(boardId: widget.board.id, inviteId: invite.id);
     _invalidateCollaboration();
   }

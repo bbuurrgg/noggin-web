@@ -61,7 +61,7 @@ class AddStageButton extends ConsumerWidget {
 
                     try {
                       await ref
-                          .read(kanbanRepositoryProvider)
+                          .read(stageRepositoryProvider)
                           .createStage(boardId: boardId, name: name);
                       invalidateBoard(ref, boardId);
                       if (context.mounted) {

@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/utils/friendly_error_message.dart';
 import '../../../../core/widgets/app_tag.dart';
 import '../../../kanban/domain/kanban_task.dart';
-import '../../../settings/presentation/settings_screen.dart';
+import '../../../profile/domain/user_profile.dart';
 import 'board_list_tile.dart';
 import 'workspace_nav_widgets.dart';
 import 'workspace_rail.dart';

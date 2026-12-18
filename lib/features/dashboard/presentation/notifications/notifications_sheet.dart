@@ -455,16 +455,17 @@ class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
   }
 
   Future<void> _openNotification(KanbanNotification notification) async {
-    final repository = ref.read(kanbanRepositoryProvider);
     final navigator = Navigator.of(context);
     final onOpenInvites = widget.onOpenInvites;
     final onOpenChat = widget.onOpenChat;
     final onOpenTask = widget.onOpenTask;
-    await repository.markNotificationsRead(
-      boardId: notification.boardId,
-      taskId: notification.taskId,
-      notificationType: notification.notificationType,
-    );
+    await ref
+        .read(activityRepositoryProvider)
+        .markNotificationsRead(
+          boardId: notification.boardId,
+          taskId: notification.taskId,
+          notificationType: notification.notificationType,
+        );
     ref.invalidate(notificationsProvider);
 
     if (!navigator.mounted) {
@@ -485,7 +486,7 @@ class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
       return;
     }
     if (boardId != null && notification.taskId != null) {
-      final tasks = await repository.listTasks(boardId);
+      final tasks = await ref.read(taskRepositoryProvider).listTasks(boardId);
       final matches = tasks.where((task) => task.id == notification.taskId);
       if (matches.isNotEmpty) {
         final task = matches.first;
@@ -496,14 +497,12 @@ class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
 
   Future<void> _openTaskNotificationGroup(TaskNotificationGroup group) async {
     final latest = group.latest;
-    final repository = ref.read(kanbanRepositoryProvider);
     final navigator = Navigator.of(context);
     final onOpenTask = widget.onOpenTask;
 
-    await repository.markNotificationsRead(
-      boardId: latest.boardId,
-      taskId: latest.taskId,
-    );
+    await ref
+        .read(activityRepositoryProvider)
+        .markNotificationsRead(boardId: latest.boardId, taskId: latest.taskId);
     ref.invalidate(notificationsProvider);
 
     if (!navigator.mounted) {
@@ -517,7 +516,7 @@ class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
       return;
     }
 
-    final tasks = await repository.listTasks(boardId);
+    final tasks = await ref.read(taskRepositoryProvider).listTasks(boardId);
     final matches = tasks.where((task) => task.id == taskId);
     if (matches.isNotEmpty) {
       final task = matches.first;
@@ -528,7 +527,7 @@ class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
   Future<void> _openPendingInvite(BuildContext context) async {
     final navigator = Navigator.of(context);
     await ref
-        .read(kanbanRepositoryProvider)
+        .read(activityRepositoryProvider)
         .markNotificationsRead(notificationType: 'invite');
     ref.invalidate(notificationsProvider);
 
@@ -555,10 +554,10 @@ class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final boardId = await ref
-          .read(kanbanRepositoryProvider)
+          .read(boardMembershipRepositoryProvider)
           .acceptBoardInvite(invite.id);
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(activityRepositoryProvider)
           .markNotificationsRead(notificationType: 'invite');
       ref.read(selectedBoardIdProvider.notifier).state = boardId;
       invalidateKanban(ref, boardId: boardId);
@@ -603,9 +602,11 @@ class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
     setState(() => _busyInviteIds.add(invite.id));
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref.read(kanbanRepositoryProvider).declineBoardInvite(invite.id);
       await ref
-          .read(kanbanRepositoryProvider)
+          .read(boardMembershipRepositoryProvider)
+          .declineBoardInvite(invite.id);
+      await ref
+          .read(activityRepositoryProvider)
           .markNotificationsRead(notificationType: 'invite');
       ref.invalidate(pendingBoardInvitesProvider);
       ref.invalidate(notificationsProvider);

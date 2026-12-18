@@ -95,7 +95,7 @@ class _KanbanColumnState extends ConsumerState<KanbanColumn> {
               label: 'Mark Done',
               onPressed: () async {
                 await ref
-                    .read(kanbanRepositoryProvider)
+                    .read(taskRepositoryProvider)
                     .updateTask(taskId: parentStory.id, status: doneStage);
                 invalidateBoardTaskSideEffects(ref, widget.boardId);
 
@@ -138,7 +138,7 @@ class _KanbanColumnState extends ConsumerState<KanbanColumn> {
                           label: 'Resolve Epic',
                           onPressed: () async {
                             await ref
-                                .read(kanbanRepositoryProvider)
+                                .read(taskRepositoryProvider)
                                 .updateTask(
                                   taskId: parentEpic.id,
                                   status: doneStage,
@@ -196,7 +196,7 @@ class _KanbanColumnState extends ConsumerState<KanbanColumn> {
               label: 'Resolve Epic',
               onPressed: () async {
                 await ref
-                    .read(kanbanRepositoryProvider)
+                    .read(taskRepositoryProvider)
                     .updateTask(taskId: parentEpic.id, status: doneStage);
                 invalidateBoardTaskSideEffects(ref, widget.boardId);
               },
@@ -241,7 +241,7 @@ class _KanbanColumnState extends ConsumerState<KanbanColumn> {
             }
             final droppedTask = details.data;
             await ref
-                .read(kanbanRepositoryProvider)
+                .read(taskRepositoryProvider)
                 .moveTask(taskId: droppedTask.id, status: stage.name);
             invalidateBoardTaskSideEffects(ref, boardId);
 
@@ -455,7 +455,7 @@ class _KanbanColumnState extends ConsumerState<KanbanColumn> {
                                     child: const Text('Remove Stage'),
                                     onTap: () async {
                                       await ref
-                                          .read(kanbanRepositoryProvider)
+                                          .read(stageRepositoryProvider)
                                           .deleteStage(stage.id);
                                       invalidateBoard(ref, boardId);
                                     },
@@ -700,13 +700,8 @@ class _KanbanColumnState extends ConsumerState<KanbanColumn> {
 
                     try {
                       await ref
-                          .read(kanbanRepositoryProvider)
-                          .updateStageName(
-                            stageId: stage.id,
-                            oldName: stage.name,
-                            newName: newName,
-                            boardId: boardId,
-                          );
+                          .read(stageRepositoryProvider)
+                          .renameStage(stageId: stage.id, newName: newName);
                       invalidateBoard(ref, boardId);
                       if (context.mounted) {
                         Navigator.pop(context);

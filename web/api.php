@@ -14,7 +14,7 @@ declare(strict_types=1);
  * - Data access uses the Supabase service-role key, so EVERY board-level
  *   operation is authorised here with require_board_access(), which combines
  *   the key's board/scope restrictions with the user's real board role
- *   (public.api_board_role in supabase/schema.sql).
+ *   (public.api_board_role, supabase/migrations/20261217000000_lock_down_api_access.sql).
  * - The service-role key is read from the environment or from api.config.php
  *   (never committed; see api.config.example.php). Without it the API refuses
  *   to serve requests instead of silently falling back to weaker access.

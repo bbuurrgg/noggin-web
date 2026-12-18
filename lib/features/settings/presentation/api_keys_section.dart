@@ -8,77 +8,7 @@ import '../../auth/data/auth_providers.dart';
 import '../../kanban/data/kanban_providers.dart';
 import '../../kanban/domain/kanban_task.dart';
 import '../data/api_key_repository.dart';
-
-class ApiKeyItem {
-  const ApiKeyItem({
-    required this.id,
-    required this.userId,
-    required this.name,
-    required this.keyPrefix,
-    this.boardId,
-    required this.scopes,
-    required this.createdAt,
-    this.lastUsedAt,
-    this.revokedAt,
-  });
-
-  final String id;
-  final String userId;
-  final String name;
-  final String keyPrefix;
-  final String? boardId;
-  final List<String> scopes;
-  final DateTime createdAt;
-  final DateTime? lastUsedAt;
-  final DateTime? revokedAt;
-
-  bool get isRevoked => revokedAt != null;
-
-  factory ApiKeyItem.fromRow(Map<String, dynamic> row) {
-    return ApiKeyItem(
-      id: row['id'] as String,
-      userId: row['user_id'] as String,
-      name: row['name'] as String? ?? 'Untitled Key',
-      keyPrefix: row['key_prefix'] as String? ?? 'ngn_live_...',
-      boardId: row['board_id'] as String?,
-      scopes:
-          (row['scopes'] as List<dynamic>?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          ['*'],
-      createdAt:
-          DateTime.tryParse(row['created_at']?.toString() ?? '') ??
-          DateTime.now(),
-      lastUsedAt:
-          row['last_used_at'] != null
-              ? DateTime.tryParse(row['last_used_at'].toString())
-              : null,
-      revokedAt:
-          row['revoked_at'] != null
-              ? DateTime.tryParse(row['revoked_at'].toString())
-              : null,
-    );
-  }
-}
-
-final apiKeysProvider = FutureProvider.autoDispose<List<ApiKeyItem>>((
-  ref,
-) async {
-  final user = ref.watch(currentUserProvider);
-  if (user == null) {
-    return [];
-  }
-
-  final response = await ref
-      .watch(supabaseClientProvider)
-      .from('api_keys')
-      .select()
-      .eq('user_id', user.id)
-      .order('created_at', ascending: false);
-
-  final rows = (response as List<dynamic>).cast<Map<String, dynamic>>();
-  return rows.map(ApiKeyItem.fromRow).toList();
-});
+import '../domain/api_key.dart';
 
 class _CreateKeyFormResult {
   const _CreateKeyFormResult({
@@ -741,9 +671,14 @@ console.log("Backlog stories:", items);''',
     if (user == null) return null;
 
     try {
-      final created = await ApiKeyRepository(
-        ref.read(supabaseClientProvider),
-      ).create(userId: user.id, boardId: boardId, name: name, scopes: scopes);
+      final created = await ref
+          .read(apiKeyRepositoryProvider)
+          .create(
+            userId: user.id,
+            boardId: boardId,
+            name: name,
+            scopes: scopes,
+          );
       final fullToken = created.token;
       final keyId = created.id;
 
@@ -791,11 +726,7 @@ console.log("Backlog stories:", items);''',
 
     if (confirmed == true && mounted) {
       try {
-        await ref
-            .read(supabaseClientProvider)
-            .from('api_keys')
-            .update({'revoked_at': DateTime.now().toIso8601String()})
-            .eq('id', key.id);
+        await ref.read(apiKeyRepositoryProvider).revoke(key.id);
 
         ref.invalidate(apiKeysProvider);
         if (mounted) {
