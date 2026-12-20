@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../attachments/attachment_image.dart';
+import '../attachments/image_drop_zone.dart';
 import '../task_details/task_details_widgets.dart' show TaskOutlineLabel;
 
 class TaskAttachmentsEditor extends StatelessWidget {
@@ -57,7 +58,7 @@ class TaskAttachmentsEditor extends StatelessWidget {
             ),
             if (urls.isEmpty)
               Text(
-                'No images attached.',
+                emptyImagesHint(canEdit: canEdit),
                 style: Theme.of(context).textTheme.bodySmall,
               )
             else

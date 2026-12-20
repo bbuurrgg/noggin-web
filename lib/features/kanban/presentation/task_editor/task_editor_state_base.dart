@@ -134,14 +134,4 @@ abstract class _TaskEditorStateBase extends ConsumerState<TaskEditorSheet> {
     final local = value.toLocal();
     return '${local.month}/${local.day}/${local.year}';
   }
-
-  String? _imageContentType(String? extension) {
-    return switch (extension?.toLowerCase()) {
-      'jpg' || 'jpeg' => 'image/jpeg',
-      'png' => 'image/png',
-      'gif' => 'image/gif',
-      'webp' => 'image/webp',
-      _ => null,
-    };
-  }
 }

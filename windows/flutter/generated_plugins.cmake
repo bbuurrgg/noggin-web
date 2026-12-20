@@ -4,6 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   app_links
+  desktop_drop
   flutter_gemma
   sentry_flutter
   speech_to_text_windows

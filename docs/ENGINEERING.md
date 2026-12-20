@@ -46,6 +46,10 @@ when you change architecture, security rules or the release process.
    links valid for one hour (`AttachmentImage`, `attachmentDisplayUrlProvider`);
    the APIs return `download_url`s and only sign files under the item's own
    board.
+   Uploads must be PNG, JPEG, GIF or WebP up to 10 MB, with the type read
+   from the file's first bytes, not its name. The bucket enforces the size
+   and declared type; the app (`ImageUploadRules`, used for picked and
+   dropped files alike) and both APIs also check the content.
 7. **Usernames never reveal emails.** Username sign-in goes through the
    `username-sign-in` Edge Function (`supabase/functions/`), which looks the
    email up with the service role and returns only a session. An unknown

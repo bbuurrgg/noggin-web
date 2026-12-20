@@ -166,52 +166,61 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
 
   Future<void> _uploadImageForTask(KanbanTask task) async {
     if (!widget.canEdit || _uploadingAttachment) return;
+    await _attachImagesToTask(task, await pickImageFiles());
+  }
 
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      allowMultiple: false,
-      withData: true,
-    );
-    final file = result?.files.single;
-    final bytes = file?.bytes;
-    if (file == null || bytes == null) return;
+  /// Uploads the accepted images of [batch] (picked or dropped) to [task]
+  /// and reports the refused files.
+  Future<void> _attachImagesToTask(
+    KanbanTask task,
+    ImageFileBatch batch,
+  ) async {
+    if (!mounted || batch.isEmpty) return;
+    final rejection = batch.rejectionMessage;
+    if (!widget.canEdit || _uploadingAttachment || batch.accepted.isEmpty) {
+      if (rejection != null) _showAttachmentError(rejection);
+      return;
+    }
 
     setState(() => _uploadingAttachment = true);
     try {
-      final url = await ref
-          .read(taskRepositoryProvider)
-          .uploadTaskAttachment(
+      final repository = ref.read(taskRepositoryProvider);
+      final uploaded = <String>[];
+      for (final image in batch.accepted) {
+        uploaded.add(
+          await repository.uploadTaskAttachment(
             boardId: task.boardId,
             taskId: task.id,
-            fileName: file.name,
-            bytes: bytes,
-            contentType: _imageContentType(file.extension),
-          );
-      final nextUrls = [...task.attachmentUrls, url];
-      await ref
-          .read(taskRepositoryProvider)
-          .updateTask(taskId: task.id, attachmentUrls: nextUrls);
+            fileName: image.fileName,
+            bytes: image.bytes,
+            contentType: image.contentType,
+          ),
+        );
+      }
+      await repository.updateTask(
+        taskId: task.id,
+        attachmentUrls: [...task.attachmentUrls, ...uploaded],
+      );
       invalidateBoardTaskSideEffects(ref, task.boardId);
-      if (mounted) {
+      if (!mounted) return;
+      if (rejection != null) {
+        _showAttachmentError(rejection);
+      } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Image uploaded successfully!'),
+          SnackBar(
+            content: Text(
+              uploaded.length == 1
+                  ? 'Image added.'
+                  : '${uploaded.length} images added.',
+            ),
             behavior: SnackBarBehavior.floating,
           ),
         );
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              friendlyErrorMessage(
-                error,
-                fallback: 'Could not upload that image.',
-              ),
-            ),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
+        _showAttachmentError(
+          friendlyErrorMessage(error, fallback: 'Could not upload that image.'),
         );
       }
     } finally {
@@ -219,6 +228,15 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
         setState(() => _uploadingAttachment = false);
       }
     }
+  }
+
+  void _showAttachmentError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Theme.of(context).colorScheme.error,
+      ),
+    );
   }
 
   Future<void> _removeImageFromTask(KanbanTask task, String url) async {

@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +15,8 @@ import '../../ai_control/domain/ai_task_command.dart';
 import '../../auth/data/auth_providers.dart';
 import '../data/kanban_providers.dart';
 import '../domain/kanban_task.dart';
+import 'attachments/image_drop_zone.dart';
+import 'attachments/image_files.dart';
 import 'task_editor/task_editor_widgets.dart';
 
 export 'task_editor/task_editor_widgets.dart' show showAttachmentImage;

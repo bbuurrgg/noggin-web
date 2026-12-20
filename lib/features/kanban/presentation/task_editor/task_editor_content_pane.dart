@@ -480,12 +480,16 @@ mixin _TaskEditorContentPane on _TaskEditorStateBase, _TaskEditorActions {
         ),
       ],
       const SizedBox(height: 18),
-      TaskAttachmentsEditor(
-        urls: _attachmentUrls,
-        canEdit: _canModify,
-        uploading: _uploadingAttachment,
-        onUpload: _uploadAttachment,
-        onRemove: _removeAttachment,
+      ImageDropZone(
+        enabled: _canModify && !_uploadingAttachment,
+        onFiles: _attachImages,
+        child: TaskAttachmentsEditor(
+          urls: _attachmentUrls,
+          canEdit: _canModify,
+          uploading: _uploadingAttachment,
+          onUpload: _uploadAttachment,
+          onRemove: _removeAttachment,
+        ),
       ),
       if (_isEditing) ...[
         if (_canModify && FeatureFlags.offlineAiEnabled) ...[

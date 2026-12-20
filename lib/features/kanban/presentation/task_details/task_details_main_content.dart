@@ -368,162 +368,168 @@ mixin _TaskDetailsMainContent
         ),
       ],
       const SizedBox(height: 14),
-      TaskDetailsSection(
-        title: 'Images',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (task.attachmentUrls.isEmpty) ...[
-              Text(
-                'No images attached.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ImageDropZone(
+        enabled: canEdit && !_uploadingAttachment,
+        onFiles: (batch) => _attachImagesToTask(task, batch),
+        child: TaskDetailsSection(
+          title: 'Images',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (task.attachmentUrls.isEmpty) ...[
+                Text(
+                  emptyImagesHint(canEdit: canEdit),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-              if (canEdit) ...[
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed:
-                      _uploadingAttachment
-                          ? null
-                          : () => _uploadImageForTask(task),
-                  icon:
-                      _uploadingAttachment
-                          ? const SizedBox.square(
-                            dimension: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                          : const Icon(Icons.upload_file_rounded, size: 16),
-                  label: const Text('Add Image'),
-                ),
-              ],
-            ] else ...[
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children:
-                    task.attachmentUrls.map((url) {
-                      return Stack(
-                        children: [
-                          Tooltip(
-                            message: 'Click to view full image',
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(8),
-                              onTap: () => showAttachmentImage(context, url),
-                              child: ClipRRect(
+                if (canEdit) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed:
+                        _uploadingAttachment
+                            ? null
+                            : () => _uploadImageForTask(task),
+                    icon:
+                        _uploadingAttachment
+                            ? const SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                            : const Icon(Icons.upload_file_rounded, size: 16),
+                    label: const Text('Add Image'),
+                  ),
+                ],
+              ] else ...[
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children:
+                      task.attachmentUrls.map((url) {
+                        return Stack(
+                          children: [
+                            Tooltip(
+                              message: 'Click to view full image',
+                              child: InkWell(
                                 borderRadius: BorderRadius.circular(8),
-                                child: AttachmentImage(
-                                  url: url,
-                                  width: 132,
-                                  height: 132,
-                                  fit: BoxFit.cover,
-                                  loadingBuilder: (
-                                    context,
-                                    child,
-                                    loadingProgress,
-                                  ) {
-                                    if (loadingProgress == null) return child;
-                                    return Container(
-                                      width: 132,
-                                      height: 132,
-                                      color:
-                                          Theme.of(
-                                            context,
-                                          ).colorScheme.surfaceContainerHighest,
-                                      child: const Center(
-                                        child: SizedBox(
-                                          width: 24,
-                                          height: 24,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                  errorBuilder:
-                                      (context, error, stackTrace) => Container(
+                                onTap: () => showAttachmentImage(context, url),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: AttachmentImage(
+                                    url: url,
+                                    width: 132,
+                                    height: 132,
+                                    fit: BoxFit.cover,
+                                    loadingBuilder: (
+                                      context,
+                                      child,
+                                      loadingProgress,
+                                    ) {
+                                      if (loadingProgress == null) return child;
+                                      return Container(
                                         width: 132,
                                         height: 132,
                                         color:
                                             Theme.of(context)
                                                 .colorScheme
                                                 .surfaceContainerHighest,
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                            Icon(
-                                              Icons.broken_image_outlined,
-                                              size: 28,
-                                              color:
-                                                  Theme.of(
-                                                    context,
-                                                  ).colorScheme.outline,
+                                        child: const Center(
+                                          child: SizedBox(
+                                            width: 24,
+                                            height: 24,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
                                             ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              'Image error',
-                                              style: Theme.of(
-                                                context,
-                                              ).textTheme.bodySmall?.copyWith(
-                                                fontSize: 10,
-                                                color:
-                                                    Theme.of(
-                                                      context,
-                                                    ).colorScheme.outline,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    errorBuilder:
+                                        (context, error, stackTrace) =>
+                                            Container(
+                                              width: 132,
+                                              height: 132,
+                                              color:
+                                                  Theme.of(context)
+                                                      .colorScheme
+                                                      .surfaceContainerHighest,
+                                              child: Column(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Icon(
+                                                    Icons.broken_image_outlined,
+                                                    size: 28,
+                                                    color:
+                                                        Theme.of(
+                                                          context,
+                                                        ).colorScheme.outline,
+                                                  ),
+                                                  const SizedBox(height: 4),
+                                                  Text(
+                                                    'Image error',
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .bodySmall
+                                                        ?.copyWith(
+                                                          fontSize: 10,
+                                                          color:
+                                                              Theme.of(context)
+                                                                  .colorScheme
+                                                                  .outline,
+                                                        ),
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                          ],
-                                        ),
-                                      ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          if (canEdit)
-                            Positioned(
-                              top: 4,
-                              right: 4,
-                              child: IconButton.filledTonal(
-                                tooltip: 'Remove image',
-                                iconSize: 14,
-                                constraints: const BoxConstraints.tightFor(
-                                  width: 28,
-                                  height: 28,
+                            if (canEdit)
+                              Positioned(
+                                top: 4,
+                                right: 4,
+                                child: IconButton.filledTonal(
+                                  tooltip: 'Remove image',
+                                  iconSize: 14,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 28,
+                                    height: 28,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  onPressed:
+                                      () => _removeImageFromTask(task, url),
+                                  icon: const Icon(Icons.close_rounded),
                                 ),
-                                padding: EdgeInsets.zero,
-                                onPressed:
-                                    () => _removeImageFromTask(task, url),
-                                icon: const Icon(Icons.close_rounded),
                               ),
-                            ),
-                        ],
-                      );
-                    }).toList(),
-              ),
-              if (canEdit) ...[
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed:
-                      _uploadingAttachment
-                          ? null
-                          : () => _uploadImageForTask(task),
-                  icon:
-                      _uploadingAttachment
-                          ? const SizedBox.square(
-                            dimension: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                          : const Icon(
-                            Icons.add_photo_alternate_rounded,
-                            size: 16,
-                          ),
-                  label: const Text('Add Image'),
+                          ],
+                        );
+                      }).toList(),
                 ),
+                if (canEdit) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed:
+                        _uploadingAttachment
+                            ? null
+                            : () => _uploadImageForTask(task),
+                    icon:
+                        _uploadingAttachment
+                            ? const SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                            : const Icon(
+                              Icons.add_photo_alternate_rounded,
+                              size: 16,
+                            ),
+                    label: const Text('Add Image'),
+                  ),
+                ],
               ],
             ],
-          ],
+          ),
         ),
       ),
       const SizedBox(height: 14),

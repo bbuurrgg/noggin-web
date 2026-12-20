@@ -10,6 +10,7 @@ import 'package:crane_task/features/kanban/domain/repositories/board_repository.
 import 'package:crane_task/features/kanban/domain/repositories/comment_repository.dart';
 import 'package:crane_task/features/kanban/domain/repositories/stage_repository.dart';
 import 'package:crane_task/features/kanban/domain/repositories/task_repository.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -117,6 +118,42 @@ class FakeKanbanRepository
     String attachmentUrl, {
     Duration validFor = const Duration(hours: 1),
   }) async => attachmentUrl;
+
+  @override
+  Future<String> uploadTaskAttachment({
+    required String boardId,
+    required String taskId,
+    required String fileName,
+    required Uint8List bytes,
+    String? contentType,
+  }) async {
+    calls.add('upload:$fileName:$contentType');
+    return 'https://files.test/$fileName';
+  }
+
+  @override
+  Future<void> updateTask({
+    required String taskId,
+    String? itemType,
+    String? title,
+    String? description,
+    String? status,
+    String? priority,
+    String? assigneeId,
+    String? parentTaskId,
+    bool clearParentTaskId = false,
+    int? storyPoints,
+    bool clearStoryPoints = false,
+    List<StoryAcceptanceCriterion>? acceptanceCriteria,
+    DateTime? dueAt,
+    bool clearDueAt = false,
+    List<String>? attachmentUrls,
+    List<String>? tags,
+  }) async {
+    if (attachmentUrls != null) {
+      calls.add('attach:$taskId:${attachmentUrls.join(',')}');
+    }
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

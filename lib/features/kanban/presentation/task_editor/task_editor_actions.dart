@@ -262,40 +262,49 @@ mixin _TaskEditorActions on _TaskEditorStateBase {
     if (!_canModify || _uploadingAttachment) {
       return;
     }
+    await _attachImages(await pickImageFiles());
+  }
 
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      allowMultiple: false,
-      withData: true,
-    );
-    final file = result?.files.single;
-    final bytes = file?.bytes;
-    if (file == null || bytes == null) {
+  /// Uploads the accepted images of [batch] (picked or dropped) and reports
+  /// the refused files.
+  Future<void> _attachImages(ImageFileBatch batch) async {
+    if (!mounted || batch.isEmpty) {
+      return;
+    }
+    final rejection = batch.rejectionMessage;
+    if (!_canModify || _uploadingAttachment || batch.accepted.isEmpty) {
+      if (rejection != null) _showMessage(rejection, isError: true);
       return;
     }
 
     setState(() => _uploadingAttachment = true);
     try {
-      final url = await ref
-          .read(taskRepositoryProvider)
-          .uploadTaskAttachment(
+      final repository = ref.read(taskRepositoryProvider);
+      final uploaded = <String>[];
+      for (final image in batch.accepted) {
+        uploaded.add(
+          await repository.uploadTaskAttachment(
             boardId: widget.boardId,
             taskId: _draftTaskId,
-            fileName: file.name,
-            bytes: bytes,
-            contentType: _imageContentType(file.extension),
-          );
-      final nextUrls = [..._attachmentUrls, url];
+            fileName: image.fileName,
+            bytes: image.bytes,
+            contentType: image.contentType,
+          ),
+        );
+      }
+      final nextUrls = [..._attachmentUrls, ...uploaded];
       if (_isEditing && widget.task != null) {
-        await ref
-            .read(taskRepositoryProvider)
-            .updateTask(taskId: widget.task!.id, attachmentUrls: nextUrls);
+        await repository.updateTask(
+          taskId: widget.task!.id,
+          attachmentUrls: nextUrls,
+        );
         invalidateBoardTaskSideEffects(ref, widget.boardId);
       }
       if (!mounted) {
         return;
       }
       setState(() => _attachmentUrls = nextUrls);
+      if (rejection != null) _showMessage(rejection, isError: true);
     } catch (error) {
       if (mounted) {
         _showMessage(

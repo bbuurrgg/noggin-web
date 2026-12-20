@@ -73,16 +73,6 @@ abstract class _TaskDetailsStateBase extends ConsumerState<TaskDetailsSheet> {
     return false;
   }
 
-  String? _imageContentType(String? extension) {
-    return switch (extension?.toLowerCase()) {
-      'jpg' || 'jpeg' => 'image/jpeg',
-      'png' => 'image/png',
-      'gif' => 'image/gif',
-      'webp' => 'image/webp',
-      _ => null,
-    };
-  }
-
   String? _memberName(Map<String, KanbanBoardMember> members, String? id) {
     if (id == null || id.isEmpty) {
       return null;
