@@ -167,10 +167,13 @@ flutter analyze --fatal-infos # strict casts, raw types and extra lints are on
 flutter test
 cd mcp-server && npm ci && npx tsc --noEmit -p .
 supabase start && supabase test db   # needs Docker
+bash api-tests/run.sh                # both REST APIs against local Supabase
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of the above plus `php -l`,
-`npm audit` and `supabase db lint` on every push and pull request.
+`npm audit` and `supabase db lint` on every push and pull request. The API
+tests ([api-tests/README.md](../api-tests/README.md)) run the same checks
+against the PHP and the Node API, so the two cannot drift apart unnoticed.
 
 Rules for adding to the code (where logic goes, layers, database and API
 rules, tests, definition of done) are in [BUILD_RULES.md](BUILD_RULES.md);
@@ -211,9 +214,11 @@ Ordered by risk to users first, then maintainability. The sequenced plan for thi
 4. **Done:** stages by id (`tasks.stage_id`) and item rules for every
    writer (migration `20261220000000`). Next in the same direction: drop
    `tasks.status` once no client writes it, and merge the two REST APIs.
-5. **Test coverage.** Database rules have pgTAP tests. Still to add: widget
-   tests for auth flows, the dashboard screen and chat, and API tests for both REST
-   servers (authorisation matrix: owner, editor, viewer, outsider, scoped key).
+5. **Test coverage.** Database rules have pgTAP tests, and both REST APIs
+   have end-to-end tests in `api-tests/`, including the access matrix
+   (owner, editor, viewer, outsider, board-limited, read-only and viewer
+   keys). Still to add: widget tests for auth flows, the dashboard screen and
+   chat.
 6. **Dependencies.** Upgrade zod to v4 in `mcp-server` and raise the CI audit
    level to `high`; review the 105 outdated Dart packages.
 7. **Operational features.** Audit log export, key rotation, SSO for

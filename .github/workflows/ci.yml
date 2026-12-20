@@ -69,6 +69,28 @@ jobs:
       - name: Test access and business rules
         run: supabase test db
 
+  api-tests:
+    name: REST API tests (PHP and Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp-server/package-lock.json
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Check PHP has curl
+        run: php -m | grep -qx curl
+      - run: npm ci
+        working-directory: mcp-server
+      - name: Start Supabase
+        run: supabase start -x studio,realtime,edge-runtime,logflare,vector,supavisor
+      - name: Test both APIs
+        run: bash api-tests/run.sh
+
   edge-functions:
     name: Edge Functions
     runs-on: ubuntu-latest

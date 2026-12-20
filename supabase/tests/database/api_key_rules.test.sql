@@ -108,7 +108,8 @@ select is(
 );
 select public.api_key_finish_request((select (result ->> 'request_id')::bigint from first_request), 201);
 select results_eq(
-  $$ select method, path, status, ip_address from public.api_key_requests $$,
+  $$ select method, path, status, ip_address from public.api_key_requests
+     where key_id in (select id from public.api_keys where user_id = '00000000-0000-0000-0000-0000000000f1') $$,
   $$ values ('POST'::text, '/boards/x/items'::text, 201, '203.0.113.9'::text) $$,
   'the request is recorded with its response status'
 );
@@ -128,7 +129,8 @@ select ok(
   'a refused request says when to retry'
 );
 select is(
-  (select count(*) from public.api_key_requests)::int, 3,
+  (select count(*) from public.api_key_requests
+   where key_id in (select id from public.api_keys where user_id = '00000000-0000-0000-0000-0000000000f1'))::int, 3,
   'refused requests are not recorded'
 );
 

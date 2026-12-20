@@ -199,10 +199,14 @@ merged; see [DEC2026-direction.md](DEC2026-direction.md).
 | Repository or row mapping | Unit test of the mapper or the parsing helper |
 | New or changed screen | Widget test with `pumpTestApp` and `FakeKanbanRepository` for its main path |
 | Pure domain logic | Unit test |
-| API route | Run it against a local Supabase (`supabase start`) for the allowed and refused cases until the API has automated tests |
+| API route | A test in `api-tests/` for the allowed and refused cases, passing on both APIs (`bash api-tests/run.sh`); a new route also gets a row in the access matrix in `access.test.mjs` |
 
 Tests describe behaviour in their names ("an unknown stage name is
 rejected"), not implementation.
+
+Tests make their own data and look only at it (filter by their own ids),
+so they pass on a database that holds other rows. Don't rely on the order
+of rows written in one transaction: they share `now()`.
 
 ## 8. Definition of done
 
@@ -216,6 +220,7 @@ A change is done when:
    flutter test
    cd mcp-server && npx tsc --noEmit -p .
    supabase db reset && supabase test db && supabase db lint
+   bash api-tests/run.sh   # when an API or a rule it relies on changed
    ```
 3. It has the tests section 7 asks for.
 4. Docs changed with it: ENGINEERING.md for architecture, security or

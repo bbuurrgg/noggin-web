@@ -45,7 +45,9 @@ reviewable commits before starting anything else.
 **Done:** `supabase/migrations/` starts from a baseline
 (`20261201000000_baseline.sql`), `supabase start` rebuilds the database from
 it, and 31 pgTAP tests in `supabase/tests/database/` cover the access rules
-and the new business rules. CI runs them with `supabase db lint`. Still open:
+and the new business rules. CI runs them with `supabase db lint`. Both REST APIs also have end-to-end
+tests in `api-tests/`, run in CI against a local Supabase, including the full
+access matrix. Still open:
 separate dev, staging and production projects, and applying migrations from
 CI. Production steps are in ENGINEERING.md, "First rollout to production".
 

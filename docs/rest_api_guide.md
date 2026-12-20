@@ -69,6 +69,17 @@ Retry-After: 23
 Wait `Retry-After` seconds before retrying. Other key errors are `401`:
 `Invalid or revoked API key.` and `This API key has expired.`
 
+### Access errors
+Reading needs any role on the board; creating, editing, commenting and
+deleting need owner or editor.
+
+| Status | `message` | When |
+|--------|-----------|------|
+| `404` | `Board not found.` / `Item not found.` | The board or item does not exist, **or you have no access to it**. The API does not say which, so ids of other people's boards reveal nothing. |
+| `403` | `This API key is not authorised for this board.` | The key is limited to a different board |
+| `403` | `This API key has read-only permission.` | A read-only key tried to change something |
+| `403` | `You have view-only access to this board.` | You are a viewer on the board and tried to change something |
+
 ---
 
 ## 3. Image Upload Capabilities

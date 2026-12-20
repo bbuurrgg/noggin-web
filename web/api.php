@@ -159,8 +159,13 @@ function supabase_request(string $path, string $method = 'GET', $body = null, ar
         return ['status' => 502, 'data' => null];
     }
 
+    // A JSON null (e.g. a function that found nothing) must stay null: falling
+    // back to the raw text would turn it into the string "null".
     $decoded = json_decode((string) $response, true);
-    return ['status' => $status, 'data' => $decoded ?? $response];
+    if ($decoded === null && json_last_error() !== JSON_ERROR_NONE) {
+        $decoded = $response;
+    }
+    return ['status' => $status, 'data' => $decoded];
 }
 
 function is_success(array $res): bool

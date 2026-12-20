@@ -42,7 +42,7 @@ select pg_temp.act_as('00000000-0000-0000-0000-0000000000a3');
 select is((select count(*) from public.tasks)::int, 1, 'viewer can see items');
 update public.tasks set title = 'Changed by viewer';
 reset role;
-select is((select title from public.tasks), 'Seed item', 'viewer cannot edit items');
+select is((select title from public.tasks where board_id = (select board_id from ids)), 'Seed item', 'viewer cannot edit items');
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a3');
 select throws_ok(
@@ -55,7 +55,7 @@ reset role;
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a2');
 update public.tasks set title = 'Changed by editor';
 reset role;
-select is((select title from public.tasks), 'Changed by editor', 'editor can edit items');
+select is((select title from public.tasks where board_id = (select board_id from ids)), 'Changed by editor', 'editor can edit items');
 
 -- Only the owner may delete the board.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a2');

@@ -73,9 +73,10 @@ select is(
   'older clients can still move by stage name'
 );
 select is(
-  (select event_type from public.board_activity
-   where subject = 'Plan the launch' order by created_at desc, id desc limit 1),
-  'task_moved',
+  array(select distinct event_type from public.board_activity
+        where board_id = (select id from b) and subject = 'Plan the launch'
+          and event_type <> 'task_created'),
+  array['task_moved'],
   'a move is logged as a move'
 );
 select throws_ok(
@@ -150,8 +151,10 @@ reset role;
 set local role service_role;
 select throws_ok(
   $$ insert into public.tasks (board_id, title, parent_task_id)
-     select p.id, 'Sneaky', (select t.id from public.tasks t where t.title = 'Elsewhere')
-     from public.boards p where p.name = 'Main' $$,
+     select p.id, 'Sneaky',
+       (select t.id from public.tasks t join public.boards o on o.id = t.board_id
+        where t.title = 'Elsewhere' and o.owner_id = '00000000-0000-0000-0000-0000000000c1')
+     from public.boards p where p.name = 'Main' and p.owner_id = '00000000-0000-0000-0000-0000000000c1' $$,
   '23514', 'The parent item must be on the same board.',
   'the rules also apply to the service role'
 );
@@ -159,7 +162,7 @@ select throws_ok(
 -- Deleting a board removes its stages and items together, directly or
 -- through delete_owned_board.
 select lives_ok(
-  $$ delete from public.boards where name = 'Side' $$,
+  $$ delete from public.boards where name = 'Side' and owner_id = '00000000-0000-0000-0000-0000000000c1' $$,
   'a board with items can be deleted directly'
 );
 reset role;

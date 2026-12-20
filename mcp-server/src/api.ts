@@ -220,16 +220,28 @@ export function createApiApp() {
   // Helper: authorise board access. Combines the API key's board restriction
   // with the caller's real role on the board (public.api_board_role), because
   // the service-role client bypasses row-level security.
-  const checkBoardScope = async (
+  type AccessDenial = { status: 403 | 404 | 500; body: { error: string; message: string } };
+  const notFound = (message: string): AccessDenial => ({ status: 404, body: { error: 'NotFound', message } });
+  const forbidden = (message: string): AccessDenial => ({ status: 403, body: { error: 'Forbidden', message } });
+
+  /**
+   * Why the caller may not use a board, or null when they may. Matches the
+   * PHP API's require_board_access: a board the caller cannot see is 404 (its
+   * existence is not revealed); a key limited to another board, a read-only
+   * key writing, or a viewer writing is 403.
+   */
+  const boardAccessDenial = async (
     req: Request,
-    boardId: string | string[],
+    boardId: string | string[] | undefined,
     access: 'read' | 'write' = 'read'
-  ): Promise<boolean> => {
+  ): Promise<AccessDenial | null> => {
     const context = req.apiKeyContext;
-    if (!context) return false;
     const targetId = Array.isArray(boardId) ? boardId[0] : boardId;
-    if (!targetId || !UUID_PATTERN.test(targetId)) return false;
-    if (context.boardId && context.boardId !== targetId) return false;
+    if (!context || !targetId || !UUID_PATTERN.test(targetId)) return notFound('Board not found.');
+    if (access === 'write' && !checkWriteScope(req)) return forbidden('This API key has read-only permission.');
+    if (context.boardId && context.boardId !== targetId) {
+      return forbidden('This API key is not authorised for this board.');
+    }
 
     const { client } = await getSupabase();
     const { data: role, error } = await client.rpc('api_board_role', {
@@ -238,13 +250,14 @@ export function createApiApp() {
     });
     if (error) {
       console.error('[CraneTask REST API] api_board_role failed:', error.message);
-      return false;
+      return { status: 500, body: { error: 'InternalServerError', message: 'Could not check board access.' } };
     }
-    if (!role) return false;
-    return access === 'read' || role === 'owner' || role === 'editor';
+    if (!role) return notFound('Board not found.');
+    if (access === 'write' && role !== 'owner' && role !== 'editor') {
+      return forbidden('You have view-only access to this board.');
+    }
+    return null;
   };
-
-  // Helper: verify write permission
   const checkWriteScope = (req: Request): boolean => {
     const context = req.apiKeyContext;
     if (!context || !Array.isArray(context.scopes)) return false;
@@ -315,8 +328,9 @@ export function createApiApp() {
   // GET /api/v1/boards/:boardId
   app.get('/api/v1/boards/:boardId', authenticate, async (req: Request, res: Response) => {
     const { boardId } = req.params;
-    if (!(await checkBoardScope(req, boardId, 'read'))) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key is not authorized for this board' });
+    const denied = await boardAccessDenial(req, boardId, 'read');
+    if (denied) {
+      res.status(denied.status).json(denied.body);
       return;
     }
 
@@ -328,7 +342,7 @@ export function createApiApp() {
       ]);
 
       if (boardRes.error || !boardRes.data) {
-        res.status(404).json({ error: 'NotFound', message: 'Board not found' });
+        res.status(404).json({ error: 'NotFound', message: 'Board not found.' });
         return;
       }
 
@@ -350,8 +364,9 @@ export function createApiApp() {
   // GET /api/v1/boards/:boardId/items
   app.get('/api/v1/boards/:boardId/items', authenticate, async (req: Request, res: Response) => {
     const { boardId } = req.params;
-    if (!(await checkBoardScope(req, boardId, 'read'))) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key is not authorized for this board' });
+    const denied = await boardAccessDenial(req, boardId, 'read');
+    if (denied) {
+      res.status(denied.status).json(denied.body);
       return;
     }
 
@@ -419,12 +434,13 @@ export function createApiApp() {
       ]);
 
       if (itemRes.error || !itemRes.data) {
-        res.status(404).json({ error: 'NotFound', message: 'Item not found' });
+        res.status(404).json({ error: 'NotFound', message: 'Item not found.' });
         return;
       }
 
-      if (!(await checkBoardScope(req, itemRes.data.board_id, 'read'))) {
-        res.status(403).json({ error: 'Forbidden', message: 'API key is not authorized for this item' });
+      const denied = await boardAccessDenial(req, itemRes.data.board_id, 'read');
+      if (denied) {
+        res.status(denied.status).json(denied.body);
         return;
       }
 
@@ -443,13 +459,14 @@ export function createApiApp() {
   // Helper: handler for creating items / stories
   const handleCreateItem = async (req: Request, res: Response, defaultItemType: 'task' | 'story' | 'epic' | 'bug' = 'task') => {
     if (!checkWriteScope(req)) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key has read-only permission' });
+      res.status(403).json({ error: 'Forbidden', message: 'This API key has read-only permission.' });
       return;
     }
 
     const { boardId } = req.params;
-    if (!(await checkBoardScope(req, boardId, 'write'))) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key is not authorized for this board' });
+    const denied = await boardAccessDenial(req, boardId, 'write');
+    if (denied) {
+      res.status(denied.status).json(denied.body);
       return;
     }
 
@@ -581,7 +598,7 @@ export function createApiApp() {
   // PATCH /api/v1/items/:itemId
   app.patch('/api/v1/items/:itemId', authenticate, async (req: Request, res: Response) => {
     if (!checkWriteScope(req)) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key has read-only permission' });
+      res.status(403).json({ error: 'Forbidden', message: 'This API key has read-only permission.' });
       return;
     }
 
@@ -598,12 +615,13 @@ export function createApiApp() {
         .maybeSingle();
 
       if (fetchError || !existing) {
-        res.status(404).json({ error: 'NotFound', message: 'Item not found' });
+        res.status(404).json({ error: 'NotFound', message: 'Item not found.' });
         return;
       }
 
-      if (!(await checkBoardScope(req, existing.board_id, 'write'))) {
-        res.status(403).json({ error: 'Forbidden', message: 'API key is not authorized for this item' });
+      const denied = await boardAccessDenial(req, existing.board_id, 'write');
+      if (denied) {
+        res.status(denied.status).json(denied.body);
         return;
       }
 
@@ -650,7 +668,7 @@ export function createApiApp() {
   // DELETE /api/v1/items/:itemId
   app.delete('/api/v1/items/:itemId', authenticate, async (req: Request, res: Response) => {
     if (!checkWriteScope(req)) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key has read-only permission' });
+      res.status(403).json({ error: 'Forbidden', message: 'This API key has read-only permission.' });
       return;
     }
 
@@ -660,8 +678,13 @@ export function createApiApp() {
       const { client } = await getSupabase();
       const { data: existing } = await client.from('tasks').select('board_id').eq('id', itemId).maybeSingle();
 
-      if (!existing || !(await checkBoardScope(req, existing.board_id, 'write'))) {
-        res.status(403).json({ error: 'Forbidden', message: 'API key is not authorized for this item' });
+      if (!existing) {
+        res.status(404).json({ error: 'NotFound', message: 'Item not found.' });
+        return;
+      }
+      const denied = await boardAccessDenial(req, existing.board_id, 'write');
+      if (denied) {
+        res.status(denied.status).json(denied.body);
         return;
       }
 
@@ -726,13 +749,14 @@ export function createApiApp() {
   // POST /api/v1/boards/:boardId/uploads (Upload before task is saved)
   app.post('/api/v1/boards/:boardId/uploads', authenticate, async (req: Request, res: Response) => {
     if (!checkWriteScope(req)) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key has read-only permission' });
+      res.status(403).json({ error: 'Forbidden', message: 'This API key has read-only permission.' });
       return;
     }
 
     const { boardId } = req.params;
-    if (!(await checkBoardScope(req, boardId, 'write'))) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key is not authorized for this board' });
+    const denied = await boardAccessDenial(req, boardId, 'write');
+    if (denied) {
+      res.status(denied.status).json(denied.body);
       return;
     }
 
@@ -783,7 +807,7 @@ export function createApiApp() {
   // POST /api/v1/items/:itemId/attachments (Upload and immediately append to item)
   app.post('/api/v1/items/:itemId/attachments', authenticate, async (req: Request, res: Response) => {
     if (!checkWriteScope(req)) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key has read-only permission' });
+      res.status(403).json({ error: 'Forbidden', message: 'This API key has read-only permission.' });
       return;
     }
 
@@ -799,12 +823,13 @@ export function createApiApp() {
         .maybeSingle();
 
       if (fetchError || !existing) {
-        res.status(404).json({ error: 'NotFound', message: 'Item not found' });
+        res.status(404).json({ error: 'NotFound', message: 'Item not found.' });
         return;
       }
 
-      if (!(await checkBoardScope(req, existing.board_id, 'write'))) {
-        res.status(403).json({ error: 'Forbidden', message: 'API key is not authorized for this item' });
+      const denied = await boardAccessDenial(req, existing.board_id, 'write');
+      if (denied) {
+        res.status(denied.status).json(denied.body);
         return;
       }
 
@@ -890,8 +915,13 @@ export function createApiApp() {
         .select('board_id, attachment_urls')
         .eq('id', itemId)
         .maybeSingle();
-      if (!task || !(await checkBoardScope(req, task.board_id, 'read'))) {
-        res.status(404).json({ error: 'NotFound', message: 'Item not found' });
+      if (!task) {
+        res.status(404).json({ error: 'NotFound', message: 'Item not found.' });
+        return;
+      }
+      const denied = await boardAccessDenial(req, task.board_id, 'read');
+      if (denied) {
+        res.status(denied.status).json(denied.body);
         return;
       }
 
@@ -925,8 +955,13 @@ export function createApiApp() {
     try {
       const { client } = await getSupabase();
       const { data: task } = await client.from('tasks').select('board_id').eq('id', itemId).maybeSingle();
-      if (!task || !(await checkBoardScope(req, task.board_id, 'read'))) {
-        res.status(404).json({ error: 'NotFound', message: 'Item not found' });
+      if (!task) {
+        res.status(404).json({ error: 'NotFound', message: 'Item not found.' });
+        return;
+      }
+      const denied = await boardAccessDenial(req, task.board_id, 'read');
+      if (denied) {
+        res.status(denied.status).json(denied.body);
         return;
       }
 
@@ -953,7 +988,7 @@ export function createApiApp() {
   // POST /api/v1/items/:itemId/comments
   app.post('/api/v1/items/:itemId/comments', authenticate, async (req: Request, res: Response) => {
     if (!checkWriteScope(req)) {
-      res.status(403).json({ error: 'Forbidden', message: 'API key has read-only permission' });
+      res.status(403).json({ error: 'Forbidden', message: 'This API key has read-only permission.' });
       return;
     }
 
@@ -975,12 +1010,13 @@ export function createApiApp() {
         .maybeSingle();
 
       if (taskError || !task) {
-        res.status(404).json({ error: 'NotFound', message: 'Item not found' });
+        res.status(404).json({ error: 'NotFound', message: 'Item not found.' });
         return;
       }
 
-      if (!(await checkBoardScope(req, task.board_id, 'write'))) {
-        res.status(403).json({ error: 'Forbidden', message: 'API key is not authorized for this item' });
+      const denied = await boardAccessDenial(req, task.board_id, 'write');
+      if (denied) {
+        res.status(denied.status).json(denied.body);
         return;
       }
 
