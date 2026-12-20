@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 /// not grow past its ceiling; remove an entry once its file is split.
 const _oversizedFiles = <String, int>{
   'lib/features/ai_control/data/on_device_llm_task_command_service.dart': 1507,
-  'lib/features/settings/presentation/api_keys_section.dart': 1120,
   'lib/features/user_management/presentation/user_management_screen.dart': 995,
   'lib/features/ai_control/presentation/ai_command_sheet.dart': 955,
   'lib/features/user_management/presentation/super_admin_workspaces_screen.dart':

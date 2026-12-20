@@ -41,6 +41,7 @@ const UUID_PATTERN = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key');
+header('Access-Control-Expose-Headers: Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining');
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
@@ -84,10 +85,25 @@ $CONFIG = load_config();
 // Responses
 // ---------------------------------------------------------------------------
 
+/** Id of this request in the API key activity log, once authenticated. */
+$GLOBALS['api_request_id'] = null;
+
 function respond(int $status, array $body): void
 {
     http_response_code($status);
     echo json_encode($body, JSON_UNESCAPED_SLASHES);
+    $requestId = $GLOBALS['api_request_id'];
+    if ($requestId !== null) {
+        $GLOBALS['api_request_id'] = null;
+        // Send the response first; recording its status can wait.
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        supabase_request('/rest/v1/rpc/api_key_finish_request', 'POST', [
+            'target_request_id' => $requestId,
+            'response_status' => $status,
+        ]);
+    }
     exit;
 }
 
@@ -188,6 +204,12 @@ function is_uuid($value): bool
 // Authentication & authorisation
 // ---------------------------------------------------------------------------
 
+/** The request path without its query string, for the activity log. */
+function request_path(): string
+{
+    return substr((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH), 0, 300);
+}
+
 function get_auth_token(): ?string
 {
     $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
@@ -218,22 +240,41 @@ function authenticate(): array
     }
 
     if (str_starts_with($token, 'ngn_')) {
-        $hash = hash('sha256', $token);
-        $res = supabase_request(
-            '/rest/v1/api_keys?key_hash=eq.' . $hash . '&revoked_at=is.null&select=id,user_id,board_id,scopes&limit=1'
-        );
-        if (!is_success($res) || !is_array($res['data']) || count($res['data']) === 0) {
-            fail(401, 'Unauthorized', 'Invalid or revoked API key.');
+        // One database call checks the key (revoked, expired, over its
+        // limit), records the request and returns what the key may access.
+        $res = supabase_request('/rest/v1/rpc/api_key_begin_request', 'POST', [
+            'target_key_hash' => hash('sha256', $token),
+            'request_method' => $_SERVER['REQUEST_METHOD'] ?? '',
+            'request_path' => request_path(),
+            'client_ip' => $_SERVER['REMOTE_ADDR'] ?? null,
+        ]);
+        if (!is_success($res) || !is_array($res['data'])) {
+            error_log('[noggin-api] API key check failed with status ' . $res['status']);
+            fail(503, 'ServiceUnavailable', 'Could not check the API key.');
         }
-        $key = $res['data'][0];
-        supabase_request(
-            '/rest/v1/api_keys?id=eq.' . urlencode($key['id']),
-            'PATCH',
-            ['last_used_at' => gmdate('c')],
-            ['Prefer: return=minimal']
-        );
-        $scopes = is_array($key['scopes'] ?? null) ? $key['scopes'] : ['read'];
-        return ['userId' => $key['user_id'], 'boardId' => $key['board_id'], 'scopes' => $scopes];
+        $check = $res['data'];
+        switch ($check['status'] ?? '') {
+            case 'ok':
+                break;
+            case 'expired':
+                fail(401, 'Unauthorized', 'This API key has expired.');
+            case 'rate_limited':
+                header('Retry-After: ' . (int) $check['retry_after']);
+                header('X-RateLimit-Limit: ' . (int) $check['limit']);
+                header('X-RateLimit-Remaining: 0');
+                fail(429, 'TooManyRequests', sprintf(
+                    'This API key is limited to %d requests a minute. Retry in %d seconds.',
+                    (int) $check['limit'],
+                    (int) $check['retry_after']
+                ));
+            default:
+                fail(401, 'Unauthorized', 'Invalid or revoked API key.');
+        }
+        header('X-RateLimit-Limit: ' . (int) $check['limit']);
+        header('X-RateLimit-Remaining: ' . (int) $check['remaining']);
+        $GLOBALS['api_request_id'] = (int) $check['request_id'];
+        $scopes = is_array($check['scopes'] ?? null) ? $check['scopes'] : ['read'];
+        return ['userId' => $check['user_id'], 'boardId' => $check['board_id'], 'scopes' => $scopes];
     }
 
     $userRes = supabase_request('/auth/v1/user', 'GET', null, ['Authorization: Bearer ' . $token]);

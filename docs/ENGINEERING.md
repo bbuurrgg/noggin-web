@@ -21,14 +21,22 @@ when you change architecture, security rules or the release process.
 2. **Users go through RLS.** The app and the local MCP server (when signed in)
    only see boards they own or belong to (`can_access_board`, `can_edit_board`).
 3. **API keys only go through the backends.** `web/api.php` and
-   `mcp-server/src/api.ts` hold `SUPABASE_SERVICE_ROLE_KEY`, look the key up by
-   its SHA-256 hash, then call `public.api_board_role(user, board)` (callable by
-   the service role only) before every board operation:
+   `mcp-server/src/api.ts` hold `SUPABASE_SERVICE_ROLE_KEY`. For every request
+   with a key they call `api_key_begin_request` with the key's SHA-256 hash.
+   It refuses revoked and expired keys and keys over their per-minute limit
+   (`429` with `Retry-After`), records the request for the key's activity log,
+   and returns the key's user, board and scopes. The backends then call
+   `public.api_board_role(user, board)` (callable by the service role only)
+   before every board operation:
    - a board-restricted key cannot touch other boards;
    - reads need any role, writes need `owner` or `editor` and a write scope;
    - boards the caller cannot see return 404, not 403.
 4. **Keys are accepted only in headers** (`Authorization: Bearer` or
-   `X-API-Key`), never in query strings, which end up in logs.
+   `X-API-Key`), never in query strings, which end up in logs. After
+   creation a key can only be renamed, revoked (for good) or given an earlier
+   expiry; its scopes, board and limit cannot change (`guard_api_key_changes`).
+   Requests are kept 90 days in `api_key_requests`, readable by the key's
+   owner.
 5. **Uploads** are limited to 10 MB PNG/JPEG/GIF/WebP, checked by content, and
    stored under a server-generated name with no overwrite. The bucket enforces
    the same limits.
@@ -81,6 +89,7 @@ has been applied anywhere.
 | `20261218000000_board_and_item_integrity` | Moves board and item rules into the database (see below). |
 | `20261219000000_private_attachments_and_username_sign_in` | Makes attachments private; moves username lookup behind the Edge Function. |
 | `20261220000000_items_by_stage_id` | Items point at stages by id; item rules apply to every writer (see below). |
+| `20261221000000_api_key_limits_and_activity` | Key expiry, per-key rate limits, the request log, and limits on changing keys (Security model, points 3 and 4). |
 
 What `20261218000000` moves out of the clients:
 
@@ -130,7 +139,9 @@ What `20261220000000` adds:
 4. Deploy the API servers and run `supabase db push` together (see "Rolling
    out the API lock-down"): the new servers call `api_board_role` and leave
    item placement to the database, and the new schema needs the service-role
-   key in the servers. `db push` applies `20261217…` to `20261220…`.
+   key in the servers. `db push` applies `20261217…` to `20261221…`. If
+   the Node API runs behind a reverse proxy, set `TRUST_PROXY` (for example
+   `1`) so the activity log records clients' IP addresses.
 5. Release the new app straight away. It needs the new schema (board and
    stage functions, `tasks.stage_id`), so it cannot ship before step 4.
 
@@ -187,13 +198,15 @@ Ordered by risk to users first, then maintainability. The sequenced plan for thi
 
 1. **Done:** private attachments and username sign-in without email leaks
    (see Security model, points 6 and 7).
-2. **API protection.** Per-key rate limits, optional key expiry and a per-key
-   activity log.
+2. **Done:** per-key rate limits, key expiry and a per-key activity log
+   (migration `20261221000000`). Still open from the API security list:
+   finer scopes, per-IP limits on failed key checks, a CORS allow-list and
+   secret scanning (see DEC2026-direction.md, section 3).
 3. **Split the remaining large files.** The dashboard, board and task editor
    are split, and the kanban data layer is split by area. The architecture
    test stops the files below from growing.
    Still over 800 lines: `on_device_llm_task_command_service.dart`,
-   `api_keys_section.dart`, `user_management_screen.dart`,
+   `user_management_screen.dart`,
    `ai_command_sheet.dart` and `super_admin_workspaces_screen.dart`.
 4. **Done:** stages by id (`tasks.stage_id`) and item rules for every
    writer (migration `20261220000000`). Next in the same direction: drop
@@ -203,5 +216,5 @@ Ordered by risk to users first, then maintainability. The sequenced plan for thi
    servers (authorisation matrix: owner, editor, viewer, outsider, scoped key).
 6. **Dependencies.** Upgrade zod to v4 in `mcp-server` and raise the CI audit
    level to `high`; review the 105 outdated Dart packages.
-7. **Operational features.** Audit log export, rate limiting on the REST APIs,
-   key expiry and rotation, SSO for organisations.
+7. **Operational features.** Audit log export, key rotation, SSO for
+   organisations.

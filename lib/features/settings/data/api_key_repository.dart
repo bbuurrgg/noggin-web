@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/data/auth_providers.dart';
 import '../domain/api_key.dart';
+import '../domain/api_key_repository.dart';
+import '../domain/api_key_request.dart';
 
 /// A newly minted API key. [token] is shown to the user exactly once; only
 /// [hash] and [prefix] are persisted.
@@ -52,20 +54,22 @@ class ApiKeyGenerator {
       sha256.convert(utf8.encode(token)).toString();
 }
 
-/// Persists API keys. Row-level security restricts rows to their owner.
-class ApiKeyRepository {
-  ApiKeyRepository(this._client, {ApiKeyGenerator? generator})
+/// API keys in Supabase. Row-level security limits rows to their owner, and
+/// a trigger limits what the owner may change.
+class SupabaseApiKeyRepository implements ApiKeyRepository {
+  SupabaseApiKeyRepository(this._client, {ApiKeyGenerator? generator})
     : _generator = generator ?? ApiKeyGenerator();
 
   final SupabaseClient _client;
   final ApiKeyGenerator _generator;
 
-  /// Creates a key and returns its id together with the one-time token.
+  @override
   Future<({String id, String token})> create({
     required String userId,
     required String name,
     required List<String> scopes,
     String? boardId,
+    DateTime? expiresAt,
   }) async {
     final key = _generator.generate();
     final row =
@@ -78,13 +82,14 @@ class ApiKeyRepository {
               'key_prefix': key.prefix,
               'key_hash': key.hash,
               'scopes': scopes,
+              'expires_at': expiresAt?.toUtc().toIso8601String(),
             })
             .select('id')
             .single();
     return (id: row['id'] as String, token: key.token);
   }
 
-  /// All keys of [userId], newest first, including revoked ones.
+  @override
   Future<List<ApiKeyItem>> listForUser(String userId) async {
     final rows = await _client
         .from('api_keys')
@@ -94,17 +99,31 @@ class ApiKeyRepository {
     return rows.map(ApiKeyItem.fromRow).toList();
   }
 
-  /// Revokes a key. The API rejects it from the next request on.
+  @override
   Future<void> revoke(String keyId) {
     return _client
         .from('api_keys')
         .update({'revoked_at': DateTime.now().toUtc().toIso8601String()})
         .eq('id', keyId);
   }
+
+  @override
+  Future<List<ApiKeyRequest>> recentRequests(
+    String keyId, {
+    int limit = 50,
+  }) async {
+    final rows = await _client
+        .from('api_key_requests')
+        .select('method, path, status, ip_address, created_at')
+        .eq('key_id', keyId)
+        .order('created_at', ascending: false)
+        .limit(limit);
+    return rows.map(ApiKeyRequest.fromRow).toList();
+  }
 }
 
 final apiKeyRepositoryProvider = Provider<ApiKeyRepository>((ref) {
-  return ApiKeyRepository(ref.watch(supabaseClientProvider));
+  return SupabaseApiKeyRepository(ref.watch(supabaseClientProvider));
 });
 
 /// API keys of the signed-in user.
@@ -115,3 +134,9 @@ final apiKeysProvider = FutureProvider.autoDispose<List<ApiKeyItem>>((
   if (user == null) return const [];
   return ref.watch(apiKeyRepositoryProvider).listForUser(user.id);
 });
+
+/// Recent requests made with one key, newest first.
+final apiKeyRequestsProvider = FutureProvider.autoDispose
+    .family<List<ApiKeyRequest>, String>((ref, keyId) {
+      return ref.watch(apiKeyRepositoryProvider).recentRequests(keyId);
+    });

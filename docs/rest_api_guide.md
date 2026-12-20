@@ -41,13 +41,33 @@ Requests to protected endpoints must include an API Key or Supabase JWT.
 1. In the Noggin app, open **Settings** (`/settings` or gear icon in the sidebar).
 2. Scroll to the **API & Developers** section.
 3. Click **Generate API Key**.
-4. Enter a name (e.g. `Website Bug Reporter`), choose your workspace scope (**All Workspaces** or a specific **Board**), and select permissions (**Read & Write** or **Read Only**).
+4. Enter a name (e.g. `Website Bug Reporter`), choose your workspace scope (**All Workspaces** or a specific **Board**), select permissions (**Read & Write** or **Read Only**), and choose when the key expires (30 days, 90 days, 1 year or never).
 5. Copy the generated key (`ngn_live_...`). Save it immediately in a secure environment variable.
+
+A key can later be renamed, revoked or given an earlier expiry, but not
+extended or given other permissions: create a new key instead. **Activity** on
+a key in Settings lists its last 50 requests (method, path, status, IP and
+time); history is kept for 90 days.
 
 ### Passing the API Key
 You can pass the key in either of the following headers:
 - `Authorization: Bearer ngn_live_abcdef123456...`
 - `X-API-Key: ngn_live_abcdef123456...`
+
+### Limits and key errors
+Each key may make **120 requests a minute**. Every response to a key request
+carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Over the limit, the
+API answers:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 23
+
+{ "error": "TooManyRequests", "message": "This API key is limited to 120 requests a minute. Retry in 23 seconds." }
+```
+
+Wait `Retry-After` seconds before retrying. Other key errors are `401`:
+`Invalid or revoked API key.` and `This API key has expired.`
 
 ---
 
@@ -62,6 +82,14 @@ file, use a `download_url`: a signed link that works for one hour
 `GET /api/v1/items/:itemId/attachments` (section 3.3) returns fresh ones for
 every attachment on an item. Accepted types: PNG, JPEG, GIF and WebP, up to
 10 MB.
+
+Upload errors (the type is read from the file's content, not its name):
+
+| Status | `error` | When |
+|--------|---------|------|
+| `400` | `BadRequest` | No image data, or data that is not valid base64 |
+| `413` | `PayloadTooLarge` | The image is over 10 MB |
+| `415` | `UnsupportedMediaType` | The file is not a PNG, JPEG, GIF or WebP image |
 
 ### 3.1 Pre-save Image Upload (Recommended for Web Forms)
 When building a contact form or issue submission widget, you can upload the image first to receive its attachment URL, and then include that URL in the story's `attachments` list.

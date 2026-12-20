@@ -19,7 +19,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 /** Maps an unexpected handler error to a response without leaking internals. */
 function sendUnexpectedError(res: Response, err: unknown): void {
   if (err instanceof UploadValidationError) {
-    res.status(400).json({ error: 'BadRequest', message: err.message });
+    res.status(err.status).json({ error: err.code, message: err.message });
     return;
   }
   console.error('[CraneTask REST API] Unexpected error:', err);
@@ -66,6 +66,12 @@ declare global {
 
 export function createApiApp() {
   const app = express();
+  // Behind a reverse proxy, set TRUST_PROXY (e.g. "1" or "loopback") so the
+  // activity log records the client's IP rather than the proxy's.
+  if (process.env.TRUST_PROXY) {
+    const hops = Number(process.env.TRUST_PROXY);
+    app.set('trust proxy', Number.isInteger(hops) ? hops : process.env.TRUST_PROXY);
+  }
 
   // Enable Cross-Origin Resource Sharing so web apps, portals & widgets can call the API
   app.use(
@@ -73,6 +79,7 @@ export function createApiApp() {
       origin: '*',
       methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key'],
+      exposedHeaders: ['Retry-After', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'],
     })
   );
 
@@ -133,32 +140,60 @@ export function createApiApp() {
       const { client } = await getSupabase();
 
       if (token.startsWith('ngn_')) {
+        // One database call checks the key (revoked, expired, over its
+        // limit), records the request and returns what the key may access.
         const hash = crypto.createHash('sha256').update(token).digest('hex');
-        const { data: keyRecord, error: keyError } = await client
-          .from('api_keys')
-          .select('id, user_id, board_id, scopes')
-          .eq('key_hash', hash)
-          .is('revoked_at', null)
-          .maybeSingle();
-
-        if (keyError || !keyRecord) {
-          if (keyError) console.error('[CraneTask REST API] API key lookup failed:', keyError.message);
-          res.status(401).json({ error: 'Unauthorized', message: 'Invalid or revoked API key.' });
+        const { data: check, error: checkError } = await client.rpc('api_key_begin_request', {
+          target_key_hash: hash,
+          request_method: req.method,
+          request_path: req.path,
+          client_ip: req.ip ?? null,
+        });
+        if (checkError || !check) {
+          console.error('[CraneTask REST API] API key check failed:', checkError?.message);
+          res.status(503).json({ error: 'ServiceUnavailable', message: 'Could not check the API key.' });
           return;
         }
 
-        client
-          .from('api_keys')
-          .update({ last_used_at: new Date().toISOString() })
-          .eq('id', keyRecord.id)
-          .then(() => {}, () => {});
+        switch (check.status) {
+          case 'ok':
+            break;
+          case 'expired':
+            res.status(401).json({ error: 'Unauthorized', message: 'This API key has expired.' });
+            return;
+          case 'rate_limited':
+            res.setHeader('Retry-After', String(check.retry_after));
+            res.setHeader('X-RateLimit-Limit', String(check.limit));
+            res.setHeader('X-RateLimit-Remaining', '0');
+            res.status(429).json({
+              error: 'TooManyRequests',
+              message: `This API key is limited to ${check.limit} requests a minute. Retry in ${check.retry_after} seconds.`,
+            });
+            return;
+          default:
+            res.status(401).json({ error: 'Unauthorized', message: 'Invalid or revoked API key.' });
+            return;
+        }
+
+        res.setHeader('X-RateLimit-Limit', String(check.limit));
+        res.setHeader('X-RateLimit-Remaining', String(check.remaining));
+        // Store the response status once it is sent; failures only lose
+        // the status in the activity log.
+        res.on('finish', () => {
+          client
+            .rpc('api_key_finish_request', {
+              target_request_id: check.request_id,
+              response_status: res.statusCode,
+            })
+            .then(() => {}, () => {});
+        });
 
         req.apiKeyContext = {
-          id: keyRecord.id,
-          userId: keyRecord.user_id,
-          boardId: keyRecord.board_id,
+          id: check.key_id,
+          userId: check.user_id,
+          boardId: check.board_id,
           name: 'API key',
-          scopes: Array.isArray(keyRecord.scopes) ? keyRecord.scopes : ['read'],
+          scopes: Array.isArray(check.scopes) ? check.scopes : ['read'],
         };
         return next();
       }
@@ -339,7 +374,12 @@ export function createApiApp() {
         query = query.eq('parent_task_id', parent_task_id);
       }
       if (search && typeof search === 'string') {
-        query = query.or(`title.ilike.%${search}%,description.ilike.%${search}%`);
+        // Keep letters, digits, spaces, _ and -: anything else could change
+        // the meaning of the filter expression.
+        const term = search.replace(/[^\p{L}\p{N}\s_-]/gu, '').trim();
+        if (term) {
+          query = query.or(`title.ilike.%${term}%,description.ilike.%${term}%`);
+        }
       }
 
       const parsedLimit = Math.min(Math.max(parseInt(limit as string, 10) || 100, 1), 500);

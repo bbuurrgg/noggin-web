@@ -10,7 +10,12 @@ class ApiKeyItem {
     required this.createdAt,
     this.lastUsedAt,
     this.revokedAt,
+    this.expiresAt,
+    this.rateLimitPerMinute = defaultRateLimitPerMinute,
   });
+
+  /// The limit the database gives every new key.
+  static const defaultRateLimitPerMinute = 120;
 
   final String id;
   final String userId;
@@ -22,7 +27,21 @@ class ApiKeyItem {
   final DateTime? lastUsedAt;
   final DateTime? revokedAt;
 
+  /// When the key stops working, or null if it never expires.
+  final DateTime? expiresAt;
+
+  /// Requests the key may make per minute before the API answers 429.
+  final int rateLimitPerMinute;
+
   bool get isRevoked => revokedAt != null;
+
+  /// Whether the key has passed its expiry at [now] (default: the current
+  /// time).
+  bool isExpiredAt([DateTime? now]) =>
+      expiresAt != null && !expiresAt!.isAfter(now ?? DateTime.now());
+
+  /// Whether the API accepts the key at [now].
+  bool isActiveAt([DateTime? now]) => !isRevoked && !isExpiredAt(now);
 
   factory ApiKeyItem.fromRow(Map<String, dynamic> row) {
     return ApiKeyItem(
@@ -47,6 +66,13 @@ class ApiKeyItem {
           row['revoked_at'] != null
               ? DateTime.tryParse(row['revoked_at'].toString())
               : null,
+      expiresAt:
+          row['expires_at'] != null
+              ? DateTime.tryParse(row['expires_at'].toString())
+              : null,
+      rateLimitPerMinute:
+          (row['rate_limit_per_minute'] as num?)?.toInt() ??
+          defaultRateLimitPerMinute,
     );
   }
 }

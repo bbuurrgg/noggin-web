@@ -8,6 +8,12 @@ class AppTheme {
   static const accent = Color(0xFF2563EB);
   static const ink = Color(0xFF18181B);
 
+  /// Status colours for badges and notices: something works or is active,
+  /// or needs attention soon. Errors use [ColorScheme.error]. Both read on
+  /// light and dark surfaces.
+  static const success = Color(0xFF16A34A);
+  static const warning = Color(0xFFD97706);
+
   /// Corner radius for cards, inputs, buttons and menus.
   static const double radius = 6.0;
 

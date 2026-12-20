@@ -73,17 +73,18 @@ production, and CI fails if an access rule regresses.
 
 | Item | Today | Change |
 |------|-------|--------|
-| Rate limiting | None. A leaked key or a looping agent can exhaust the API and the Supabase quota. | Per-key limits (for example 60 writes and 300 reads a minute), `429` with `Retry-After`, and per-IP limits on failed authentication. |
-| Key expiry | `api_keys` has `revoked_at` but no `expires_at`. | Optional expiry chosen at creation (30 days, 90 days, never); show "expires in…" in Settings; reject expired keys. |
+| Rate limiting | **Done** (migration `20261221000000`): 120 requests a minute per key, `429` with `Retry-After` and `X-RateLimit-*` headers. | Still open: separate read and write limits, and per-IP limits on failed key checks. |
+| Key expiry | **Done:** expiry chosen at creation (30 days, 90 days by default, 1 year or never), shown in Settings, enforced by the APIs. An expiry can be brought forward but not extended. | — |
 | Permissions | `read` or `read` + `write`; a write key can also delete. | Finer scopes: `items:read`, `items:write`, `items:delete`, `comments:write`. Make "limit to one board" prominent when creating a key. |
 | Attachments | **Done** (migration `20261219000000`): the bucket is private, the app and APIs use one-hour signed links. | — |
 | Username sign-in | **Done:** the `username-sign-in` Edge Function signs in without returning the email and limits failed attempts. | — |
-| Activity log | Only `last_used_at`. | Log each request (key, route, status, IP, time); show recent activity per key in Settings; optionally email on use from a new IP. |
+| Activity log | **Done:** every key request is recorded (method, path, status, IP, time) for 90 days; Settings shows each key's last 50 requests. | Still open: email the owner on use from a new IP. |
 | Duplicate implementations | PHP and Node repeat the same access checks, so a fix to one can miss the other. | Resolved by step 4: one API on top of database functions. |
 | Hardening | — | Request body size limits, a CORS allow-list of our own domains, security headers in `.htaccess`, and CI or GitHub secret scanning for committed `ngn_live_` keys. |
 
-**Next three to do:** rate limiting, key expiry and the activity log
-(private attachments are done). Together they cover most of the damage a leaked key could do.
+Rate limiting, key expiry and the activity log are done; together they cover
+most of the damage a leaked key could do. **Next:** finer scopes and the
+hardening row.
 
 ## 4. Architecture: one source of truth
 

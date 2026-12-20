@@ -10,7 +10,16 @@ export const ALLOWED_IMAGE_TYPES: Record<string, string> = {
 };
 
 /** Raised for client-side upload problems (bad type or size). */
-export class UploadValidationError extends Error {}
+export class UploadValidationError extends Error {
+  /** HTTP status and error code to answer with (the same as the PHP API). */
+  constructor(
+    message: string,
+    readonly status: 400 | 413 | 415 = 400,
+    readonly code: 'BadRequest' | 'PayloadTooLarge' | 'UnsupportedMediaType' = 'BadRequest'
+  ) {
+    super(message);
+  }
+}
 
 /** Identifies an allowed image type from its magic bytes. */
 export function detectImageType(buffer: Buffer): string | null {
@@ -26,12 +35,19 @@ export function detectImageType(buffer: Buffer): string | null {
 
 /** Validates image bytes and returns their MIME type, or throws. */
 export function validateImage(buffer: Buffer): string {
-  if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-    throw new UploadValidationError('Images must be between 1 byte and 10 MB.');
+  if (buffer.length === 0) {
+    throw new UploadValidationError('No image data received.');
+  }
+  if (buffer.length > MAX_UPLOAD_BYTES) {
+    throw new UploadValidationError('Images must be 10 MB or smaller.', 413, 'PayloadTooLarge');
   }
   const type = detectImageType(buffer);
   if (!type) {
-    throw new UploadValidationError('Only PNG, JPEG, GIF and WebP images are accepted.');
+    throw new UploadValidationError(
+      'Only PNG, JPEG, GIF and WebP images are accepted.',
+      415,
+      'UnsupportedMediaType'
+    );
   }
   return type;
 }
