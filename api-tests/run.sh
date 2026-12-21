@@ -48,7 +48,7 @@ start_node() {
   (cd mcp-server && npx tsc)
   PORT=$node_port node mcp-server/dist/api.js >"$log_dir/node.log" 2>&1 &
   node_pid=$!
-  wait_for "http://localhost:$node_port"
+  wait_for "http://127.0.0.1:$node_port"
 }
 
 start_php() {
@@ -60,14 +60,14 @@ start_php() {
     command -v cygpath >/dev/null && web_dir="$(cygpath -m "$web_dir")"
     php_container="noggin-api-tests-php"
     docker rm -f "$php_container" >/dev/null 2>&1 || true
-    MSYS_NO_PATHCONV=1 docker run -d --rm --name "$php_container" -p "$php_port:8080" \
+    MSYS_NO_PATHCONV=1 docker run -d --rm --name "$php_container" -p "127.0.0.1:$php_port:8080" \
       --add-host=host.docker.internal:host-gateway \
       -v "$web_dir:/app:ro" \
       -e SUPABASE_URL="${API_URL/127.0.0.1/host.docker.internal}" \
       -e SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
       php:8.3-cli php -S 0.0.0.0:8080 /app/api.php >/dev/null
   fi
-  wait_for "http://localhost:$php_port"
+  wait_for "http://127.0.0.1:$php_port"
 }
 
 # Storage restarts after `supabase db reset` and takes a few seconds to
@@ -79,17 +79,33 @@ for _ in $(seq 1 60); do
 done
 
 status=0
+# On GitHub Actions, failed tests and the server's log become annotations,
+# which can be read without opening the job log.
+annotate_failures() {
+  [[ -n "${GITHUB_ACTIONS:-}" ]] || return 0
+  grep -E '^ *not ok ' "$log_dir/$2.tap" | head -20 | while read -r line; do
+    echo "::error title=$1 API test failed::${line#*not ok }"
+  done
+  if [[ -s "$log_dir/$2.log" ]]; then
+    echo "::error title=$1 API server log::$(tail -n 20 "$log_dir/$2.log" | tr '\n' '|')"
+  fi
+}
+
 run() {
   echo "== $1 API"
-  API_BASE="$2" node --test --test-reporter=spec api-tests/ || status=1
+  if ! API_BASE="$2" node --test --test-reporter=spec --test-reporter-destination=stdout \
+    --test-reporter=tap --test-reporter-destination="$log_dir/$3.tap" api-tests/; then
+    status=1
+    annotate_failures "$1" "$3"
+  fi
 }
 
 if [[ "$which_apis" == both || "$which_apis" == php ]]; then
   start_php
-  run PHP "http://localhost:$php_port"
+  run PHP "http://127.0.0.1:$php_port" php
 fi
 if [[ "$which_apis" == both || "$which_apis" == node ]]; then
   start_node
-  run Node "http://localhost:$node_port"
+  run Node "http://127.0.0.1:$node_port" node
 fi
 exit $status

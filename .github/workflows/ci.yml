@@ -102,5 +102,10 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      # Each function has its own deno.json; checking from inside its folder
+      # keeps Deno from reading the repository's package.json.
       - name: Type-check
-        run: deno check supabase/functions/*/index.ts
+        run: |
+          for dir in supabase/functions/*/; do
+            (cd "$dir" && deno check index.ts)
+          done

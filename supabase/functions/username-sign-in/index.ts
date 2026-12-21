@@ -10,7 +10,7 @@
 // The response is the same for an unknown username and a wrong password, so
 // the endpoint cannot be used to find out which usernames exist.
 
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from '@supabase/supabase-js';
 
 const usernamePattern = /^[a-z0-9_]{3,24}$/i;
 
