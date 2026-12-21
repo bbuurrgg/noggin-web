@@ -75,7 +75,9 @@ export async function createBoard(user, name) {
     body: JSON.stringify({ board_name: `${name} ${runId}` }),
   });
   const id = await json(response);
-  if (!response.ok || typeof id !== 'string') throw new Error(`could not create board ${name}`);
+  if (!response.ok || typeof id !== 'string') {
+    throw new Error(`could not create board ${name}: ${response.status} ${JSON.stringify(id)}`);
+  }
   return id;
 }
 

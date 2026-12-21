@@ -83,8 +83,11 @@ status=0
 # which can be read without opening the job log.
 annotate_failures() {
   [[ -n "${GITHUB_ACTIONS:-}" ]] || return 0
-  grep -E '^ *not ok ' "$log_dir/$2.tap" | head -20 | while read -r line; do
-    echo "::error title=$1 API test failed::${line#*not ok }"
+  # Each failed test with the first error reported under it.
+  awk '/^ *not ok /{sub(/^ *not ok [0-9]+ - /,""); name=$0; next}
+       name && /^ *error: /{sub(/^ *error: /,""); print name " -- " $0; name=""}' \
+    "$log_dir/$2.tap" | grep -v "was cancelled'\?$" | head -20 | while read -r line; do
+    echo "::error title=$1 API test failed::$line"
   done
   if [[ -s "$log_dir/$2.log" ]]; then
     echo "::error title=$1 API server log::$(tail -n 20 "$log_dir/$2.log" | tr '\n' '|')"
@@ -94,7 +97,7 @@ annotate_failures() {
 run() {
   echo "== $1 API"
   if ! API_BASE="$2" node --test --test-reporter=spec --test-reporter-destination=stdout \
-    --test-reporter=tap --test-reporter-destination="$log_dir/$3.tap" api-tests/; then
+    --test-reporter=tap --test-reporter-destination="$log_dir/$3.tap" 'api-tests/*.test.mjs'; then
     status=1
     annotate_failures "$1" "$3"
   fi
