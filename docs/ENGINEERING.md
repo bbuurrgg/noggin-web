@@ -134,12 +134,17 @@ What `20261220000000` adds:
 
 ### First rollout to production
 
-1. Link the CLI once: `supabase link --project-ref <ref>`.
+1. Link the CLI once: `supabase link --project-ref <ref>`. Then back up the
+   production database outside the repository:
+   `supabase db dump -f ~/noggin_backups/prod_schema.sql` and
+   `supabase db dump --data-only -f ~/noggin_backups/prod_data.sql`.
 2. Mark the baseline as applied (production already has it — do not run it):
    `supabase migration repair --status applied 20261201000000`.
 3. Deploy the Edge Function: `supabase functions deploy username-sign-in`.
-   Check it: a POST with a real username and password returns tokens and no
-   email. It works with the current schema, so it can go first.
+   It can go first because the current app does not call it yet, but it
+   answers 500 until `db push` in step 4 adds its sign-in throttle functions
+   (`20261219…`). After step 4, check it: a POST with a real username and
+   password returns tokens and no email.
 4. Deploy the API servers and run `supabase db push` together (see "Rolling
    out the API lock-down"): the new servers call `api_board_role` and leave
    item placement to the database, and the new schema needs the service-role
