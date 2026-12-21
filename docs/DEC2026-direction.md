@@ -6,23 +6,26 @@ what order. Written 18 December 2026. For how the system works today, see
 
 ## Where we are
 
-Done in December 2026, none of it committed or deployed yet:
+Released to production on 21 December 2026 (web app, PHP API, Edge Function
+and migrations `20261217…` to `20261221…`, from commit `53c95c6`):
 
 - The REST API (`web/api.php`) and the Node API and MCP server (`mcp-server/`)
   verify `ngn_live_` keys by hash with the service-role key, check the caller's
   role on every board, validate input and uploads, and return generic errors.
 - The MCP server talks to the REST API with an API key
   (`CRANETASK_API_KEY` + `CRANETASK_API_URL`).
-- The migration `supabase/migrations/20261217000000_lock_down_api_access.sql`
-  removes the anonymous API policies. It has not been run.
+- The anonymous API policies are gone (`20261217000000_lock_down_api_access.sql`).
+- Attachments are private, username sign-in goes through the
+  `username-sign-in` Edge Function, items point at stages by id, and API keys
+  have rate limits, expiry and an activity log.
+- Images can be dropped onto items; uploads are checked by their content.
 - The app has a lighter, flat theme on every screen. Project and list icons are
   defined in `lib/core/theme/app_icons.dart`.
-- Committed in `54aec06`. Everything below marked **Done** came after it and
-  is not committed yet.
 
-**Deployment still pending:** upload `api.php`, `api.config.php` and
-`.htaccess` and configure the Node environment *first*, then run the lock-down
-migration. Running the migration first breaks the API.
+Not released: the Node API is not hosted anywhere (it runs locally for the MCP
+server), and no iOS or Android store build has been made since these changes.
+Store versions from before them lose username sign-in and image thumbnails
+until they are updated.
 
 ## Order of work
 

@@ -134,6 +134,9 @@ What `20261220000000` adds:
 
 ### First rollout to production
 
+Done on 21 December 2026 (backup in `~/noggin_backups/db_20261221_121755`
+on the machine that deployed). Kept as the record of what was run.
+
 1. Link the CLI once: `supabase link --project-ref <ref>`. Then back up the
    production database outside the repository:
    `supabase db dump -f ~/noggin_backups/prod_schema.sql` and
