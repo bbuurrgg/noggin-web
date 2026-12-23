@@ -42,15 +42,12 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
     );
   }
 
-  Future<void> _resolveItem(
-    KanbanTask itemToResolve,
-    List<KanbanStage> stages,
-  ) async {
-    final doneStage = findDoneStageName(stages);
+  Future<void> _resolveItem(KanbanTask itemToResolve) async {
+    final stages =
+        ref.read(stagesProvider(itemToResolve.boardId)).value ?? const [];
+    final doneStage = doneStageOf(stages)?.name ?? 'done';
     try {
-      await ref
-          .read(taskRepositoryProvider)
-          .updateTask(taskId: itemToResolve.id, status: doneStage);
+      await ref.read(taskRepositoryProvider).resolveItem(itemToResolve.id);
       invalidateBoardTaskSideEffects(ref, itemToResolve.boardId);
       if (mounted) {
         final label = KanbanItemType.label(itemToResolve.itemType);
@@ -109,13 +106,15 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
           .updateTask(taskId: task.id, acceptanceCriteria: updated);
       invalidateBoardTaskSideEffects(ref, task.boardId);
 
-      if (mounted) {
+      if (mounted && task.isStory) {
         final updatedTask = task.copyWith(acceptanceCriteria: updated);
-        final boardTasks =
-            ref.read(boardTasksProvider(task.boardId)).value ?? const [];
+        final ready = await ref
+            .read(taskRepositoryProvider)
+            .listItemsReadyToResolve(task.boardId);
+        if (!mounted) return;
         final stages = ref.read(stagesProvider(task.boardId)).value ?? const [];
-        if (isStoryReadyToResolve(updatedTask, boardTasks)) {
-          final doneStage = findDoneStageName(stages);
+        if (ready.contains(task.id)) {
+          final doneStage = doneStageOf(stages)?.name ?? 'done';
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Row(
@@ -135,7 +134,7 @@ mixin _TaskDetailsActions on _TaskDetailsStateBase {
               ),
               action: SnackBarAction(
                 label: 'Mark Done',
-                onPressed: () => _resolveItem(updatedTask, stages),
+                onPressed: () => _resolveItem(updatedTask),
               ),
               behavior: SnackBarBehavior.floating,
               duration: const Duration(seconds: 4),

@@ -10,7 +10,7 @@ import '../../../auth/data/auth_providers.dart';
 import '../../../drive_links/data/drive_link_providers.dart';
 import '../../../drive_links/presentation/drive_link_preview_block.dart';
 import '../../data/kanban_providers.dart';
-import '../../domain/kanban_auto_completion.dart';
+import '../../domain/kanban_done_stage.dart';
 import '../../domain/kanban_task.dart';
 import '../attachments/attachment_image.dart';
 import '../attachments/image_drop_zone.dart';
@@ -75,10 +75,9 @@ class _TaskDetailsSheetState extends _TaskDetailsStateBase
                 .where((candidate) => candidate.parentTaskId == task.id)
                 .toList()
             : const <KanbanTask>[];
+    final stages = ref.watch(stagesProvider(task.boardId)).value ?? const [];
     final completedChildrenCount =
-        childTasks
-            .where((child) => child.status.trim().toLowerCase() == 'done')
-            .length;
+        childTasks.where((child) => isTaskDone(child, stages)).length;
     final completedCriteriaCount =
         task.acceptanceCriteria.where((c) => c.isCompleted).length;
     final itemLabel = KanbanItemType.label(task.itemType);
@@ -95,10 +94,11 @@ class _TaskDetailsSheetState extends _TaskDetailsStateBase
     final updatedBy = _memberName(memberById, task.updatedBy);
     final description = task.description?.trim();
     final dueAt = task.dueAt;
-    final stages = ref.watch(stagesProvider(task.boardId)).value ?? const [];
-    final isStoryReady =
-        task.isStory && isStoryReadyToResolve(task, boardTasks);
-    final isEpicReady = task.isEpic && isEpicReadyToResolve(task, boardTasks);
+    final readyToResolve =
+        ref.watch(readyToResolveProvider(task.boardId)).value ??
+        const <String>{};
+    final isStoryReady = task.isStory && readyToResolve.contains(task.id);
+    final isEpicReady = task.isEpic && readyToResolve.contains(task.id);
 
     final leftMainChildren = _buildMainContent(
       context,

@@ -30,8 +30,8 @@ jobs:
       - name: Test
         run: flutter test
 
-  api-server:
-    name: REST / MCP server
+  mcp-server:
+    name: MCP server
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -50,7 +50,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=critical  # TODO: raise to high after upgrading zod to v4
 
   php-api:
-    name: PHP API
+    name: PHP API forwarder
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -73,25 +73,21 @@ jobs:
         run: supabase test db
 
   api-tests:
-    name: REST API tests (PHP and Node)
+    name: REST API tests (Edge Function and PHP forwarder)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: mcp-server/package-lock.json
       - uses: supabase/setup-cli@v1
         with:
           version: 2.107.0  # pinned like Flutter; upgrade on purpose
       - name: Check PHP has curl
         run: php -m | grep -qx curl
-      - run: npm ci
-        working-directory: mcp-server
       - name: Start Supabase
-        run: supabase start -x studio,realtime,edge-runtime,logflare,vector,supavisor
-      - name: Test both APIs
+        run: supabase start -x studio,realtime,logflare,vector,supavisor
+      - name: Test the API and its forwarder
         run: bash api-tests/run.sh
 
   edge-functions:

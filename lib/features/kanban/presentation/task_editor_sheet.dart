@@ -14,6 +14,7 @@ import '../../ai_control/data/on_device_llm_task_command_service.dart';
 import '../../ai_control/domain/ai_task_command.dart';
 import '../../auth/data/auth_providers.dart';
 import '../data/kanban_providers.dart';
+import '../domain/kanban_done_stage.dart';
 import '../domain/kanban_task.dart';
 import 'attachments/image_drop_zone.dart';
 import 'attachments/image_files.dart';

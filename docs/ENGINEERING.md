@@ -9,8 +9,8 @@ when you change architecture, security rules or the release process.
 | --- | --- | --- |
 | Flutter app (mobile, desktop, web) | `lib/` | Signed-in Supabase user; access enforced by row-level security (RLS) |
 | Database schema, RLS and business rules | `supabase/migrations/`, tested by `supabase/tests/database/` | Postgres |
-| PHP REST API (shared hosting) | `web/api.php` | Service role, authorises every request itself |
-| Node REST API | `mcp-server/src/api.ts` | Service role, authorises every request itself |
+| REST API | `supabase/functions/api/` (Edge Function) | Service role, authorises every request itself |
+| Public API address (shared hosting) | `web/api.php` | Forwards `/noggin/api/v1/...` to the function; holds no database key |
 | Local MCP server (stdio) | `mcp-server/src/index.ts` | API key via the REST API (recommended), signed-in user (RLS), or service role (admin only) |
 
 ## Security model
@@ -20,12 +20,13 @@ when you change architecture, security rules or the release process.
    removed in `supabase/migrations/20261217000000_lock_down_api_access.sql`.
 2. **Users go through RLS.** The app and the local MCP server (when signed in)
    only see boards they own or belong to (`can_access_board`, `can_edit_board`).
-3. **API keys only go through the backends.** `web/api.php` and
-   `mcp-server/src/api.ts` hold `SUPABASE_SERVICE_ROLE_KEY`. For every request
+3. **API keys only go through the REST API.** Only the API Edge Function
+   holds `SUPABASE_SERVICE_ROLE_KEY` (Supabase provides it to functions);
+   `web/api.php` just forwards requests. For every request
    with a key they call `api_key_begin_request` with the key's SHA-256 hash.
    It refuses revoked and expired keys and keys over their per-minute limit
    (`429` with `Retry-After`), records the request for the key's activity log,
-   and returns the key's user, board and scopes. The backends then call
+   and returns the key's user, board and scopes. The API then calls
    `public.api_board_role(user, board)` (callable by the service role only)
    before every board operation:
    - a board-restricted key cannot touch other boards;
@@ -44,12 +45,12 @@ when you change architecture, security rules or the release process.
    storage policies let board members read and editors write. Stored
    attachment URLs only identify a file. The app shows files through signed
    links valid for one hour (`AttachmentImage`, `attachmentDisplayUrlProvider`);
-   the APIs return `download_url`s and only sign files under the item's own
-   board.
+   the API returns `download_url`s and only signs files under the item's
+   own board.
    Uploads must be PNG, JPEG, GIF or WebP up to 10 MB, with the type read
    from the file's first bytes, not its name. The bucket enforces the size
    and declared type; the app (`ImageUploadRules`, used for picked and
-   dropped files alike) and both APIs also check the content.
+   dropped files alike) and the API also checks the content.
 7. **Usernames never reveal emails.** Username sign-in goes through the
    `username-sign-in` Edge Function (`supabase/functions/`), which looks the
    email up with the service role and returns only a session. An unknown
@@ -58,10 +59,19 @@ when you change architecture, security rules or the release process.
    (`check_username_sign_in`). `login_email_for_username` is callable by the
    service role only.
 8. **Errors** returned to clients are generic; details go to server logs.
-9. **Secrets** never go in the repo: use environment variables or
-   `web/api.config.php` (git-ignored, blocked by `.htaccess`).
+9. **Secrets** never go in the repo: use Edge Function secrets, environment
+   variables or `web/api.config.php` (git-ignored, blocked by `.htaccess`).
+10. **The forwarder vouches for the caller's IP address** with a shared
+   secret: `web/api.php` sends `X-Noggin-Client-IP` with
+   `X-Noggin-Proxy-Secret`, and the function trusts the address only when
+   the secret matches its `NOGGIN_PROXY_SECRET`. Rate limits and the key
+   activity log then see the real client.
 
 ## Rolling out the API lock-down
+
+Done on 21 December 2026, with the two REST APIs of the time (PHP and
+Node). Kept as the record of what was run; the single API that replaced
+them is rolled out as in "Rolling out the single REST API" below.
 
 The schema change and the server changes must be deployed together:
 
@@ -94,6 +104,7 @@ has been applied anywhere.
 | `20261219000000_private_attachments_and_username_sign_in` | Makes attachments private; moves username lookup behind the Edge Function. |
 | `20261220000000_items_by_stage_id` | Items point at stages by id; item rules apply to every writer (see below). |
 | `20261221000000_api_key_limits_and_activity` | Key expiry, per-key rate limits, the request log, and limits on changing keys (Security model, points 3 and 4). |
+| `20261222000000_done_stage_and_comment_rules` | The done stage, readiness and resolving, stage lookup by name, comment rules, and the editor of API changes (see below). |
 
 What `20261218000000` moves out of the clients:
 
@@ -131,6 +142,32 @@ What `20261220000000` adds:
 - **Deleting a stage that has items** directly is refused; `delete_stage`
   deletes the items first. Deleting a board (or its owner's account) with
   items no longer fails while logging the deleted items.
+
+What `20261222000000` adds, so the app, the API and the MCP server stop
+deciding these themselves:
+
+- **One done stage per board**, marked by `stages.is_done`: the stage
+  chosen in `boards.chosen_done_stage_id`, else the stage named "Done",
+  else the first whose name mentions done, complete or closed, else the
+  last stage. Triggers keep the flag current when stages or the choice
+  change; items are never rewritten. `done_stage_id(board)` is a computed
+  column on boards.
+- **`tasks.is_done` and `tasks.ready_to_resolve`** are computed columns. A
+  story is ready when it isn't done and all its acceptance criteria and
+  child items are; an epic when all its child stories are done.
+  `items_ready_to_resolve(board)` lists a board's ready items in one call,
+  and `resolve_item(item)` moves an item to the done stage.
+- **`stage_id_by_name(board, name)`** finds a stage ignoring case and
+  extra spaces. The app, the API and the MCP server send stage ids and no
+  longer write `tasks.status`. The column stays as a copy of the stage
+  name until app versions from before 20261220 are gone, since they still
+  write it; then a migration can drop it.
+- **Comment rules run as a trigger**: the board is always the item's
+  board, the text is trimmed, may not be blank and is at most 2,000
+  characters, and a comment cannot move to another item or author.
+- **The API's caller is recorded as the editor.** The audit trigger used to
+  set `updated_by` to nobody for any change made with the service role; a
+  signed-in user is still always recorded as themselves.
 
 ### First rollout to production
 
@@ -170,6 +207,31 @@ does its own per-username and per-IP limiting.
 Every later change: add a migration, run `supabase db reset` and
 `supabase test db` locally, then `supabase db push`.
 
+### Rolling out the single REST API
+
+The Edge Function replaces both earlier REST APIs; the public address stays
+the same. In this order:
+
+1. Back up the database (as in step 1 above), then `supabase db push` to
+   apply `20261222…`. It is additive: the current app and API keep working.
+2. Make a shared secret (`openssl rand -hex 32`) and give it to the
+   function: `supabase secrets set NOGGIN_PROXY_SECRET=<secret>`. Deploy the
+   function: `supabase functions deploy api --use-api`.
+3. Check the function directly:
+   `GET https://<ref>.supabase.co/functions/v1/api/v1/health` returns
+   `noggin-api`, and `GET …/v1/boards` with a key lists its boards.
+4. On the web host, replace `api.config.php` with the new example's two
+   settings: `NOGGIN_API_URL` (the function's address) and
+   `NOGGIN_PROXY_SECRET`. Delete `SUPABASE_SERVICE_ROLE_KEY` from it: the
+   host no longer needs it. Then upload the new `api.php` with the web app
+   (`bash tools/deploy_web.sh --go`).
+5. Check the public address: `GET /noggin/api/v1/health` returns
+   `noggin-api`, a key's request appears in its activity log with the
+   caller's IP address, and `/noggin/api.config.php` is still 403.
+
+To roll back steps 4 and 5, put back the backed-up `api.php` and
+`api.config.php`; the database change needs no rollback.
+
 ## Working on the code
 
 ```sh
@@ -178,14 +240,16 @@ dart format lib test          # CI rejects unformatted code
 flutter analyze --fatal-infos # strict casts, raw types and extra lints are on
 flutter test
 cd mcp-server && npm ci && npx tsc --noEmit -p .
+(cd supabase/functions/api && deno check index.ts)   # each function
 supabase start && supabase test db   # needs Docker
-bash api-tests/run.sh                # both REST APIs against local Supabase
+bash api-tests/run.sh                # the REST API and its forwarder, against local Supabase
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of the above plus `php -l`,
 `npm audit` and `supabase db lint` on every push and pull request. The API
-tests ([api-tests/README.md](../api-tests/README.md)) run the same checks
-against the PHP and the Node API, so the two cannot drift apart unnoticed.
+tests ([api-tests/README.md](../api-tests/README.md)) run against the API
+function and again through the PHP forwarder, so the public address is
+tested as well.
 
 Rules for adding to the code (where logic goes, layers, database and API
 rules, tests, definition of done) are in [BUILD_RULES.md](BUILD_RULES.md);

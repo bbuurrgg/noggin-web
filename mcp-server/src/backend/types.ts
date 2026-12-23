@@ -17,6 +17,7 @@ export interface AcceptanceCriterion {
 
 export interface ItemFilters {
   item_type?: ItemType;
+  /** Stage name. */
   status?: string;
   priority?: Priority;
   parent_task_id?: string;
@@ -40,6 +41,7 @@ export interface NewItem {
 export interface ItemPatch {
   title?: string;
   description?: string;
+  /** Stage name to move the item to. */
   status?: string;
   priority?: Priority;
   story_points?: number | null;
@@ -75,6 +77,8 @@ export interface CraneTaskBackend {
   getItem(itemId: string): Promise<Row>;
   createItem(workspaceId: string, item: NewItem): Promise<ItemResult>;
   updateItem(itemId: string, patch: ItemPatch): Promise<ItemResult>;
+  /** Moves the item to its board's done stage. */
+  resolveItem(itemId: string): Promise<ItemResult>;
   deleteItem(itemId: string): Promise<void>;
   addComment(itemId: string, body: string): Promise<void>;
   /** Stores an image and returns its URL. */

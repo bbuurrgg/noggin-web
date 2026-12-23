@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../drive_links/data/google_drive_url_parser.dart';
-import '../../domain/kanban_auto_completion.dart';
 import '../../domain/kanban_task.dart';
 import '../attachments/attachment_image.dart';
 import '../kanban_board.dart';
@@ -20,6 +19,7 @@ class TaskCardContent extends StatelessWidget {
     this.parentIsEpic = false,
     this.childTaskTotal = 0,
     this.childTaskDone = 0,
+    this.isReadyToResolve = false,
     this.boardTasks = const [],
     this.showStatus = false,
   });
@@ -31,6 +31,9 @@ class TaskCardContent extends StatelessWidget {
   final bool parentIsEpic;
   final int childTaskTotal;
   final int childTaskDone;
+
+  /// Whether the database says this story or epic is ready to resolve.
+  final bool isReadyToResolve;
   final List<KanbanTask> boardTasks;
 
   /// Shows the item's status; off on the board, where the column says it.
@@ -55,9 +58,8 @@ class TaskCardContent extends StatelessWidget {
     final totalCriteria = task.acceptanceCriteria.length;
     final completedCriteria =
         task.acceptanceCriteria.where((c) => c.isCompleted).length;
-    final isStoryReady =
-        task.isStory && isStoryReadyToResolve(task, boardTasks);
-    final isEpicReady = task.isEpic && isEpicReadyToResolve(task, boardTasks);
+    final isStoryReady = task.isStory && isReadyToResolve;
+    final isEpicReady = task.isEpic && isReadyToResolve;
 
     final colorScheme = Theme.of(context).colorScheme;
     final muted = colorScheme.onSurfaceVariant;
@@ -329,6 +331,7 @@ class TaskCardSignature {
     required this.acceptanceCriteriaHash,
     required this.childTaskTotal,
     required this.childTaskDone,
+    this.isReadyToResolve = false,
   });
 
   factory TaskCardSignature.from(
@@ -337,6 +340,7 @@ class TaskCardSignature {
     String? parentStoryLabel,
     int childTaskTotal = 0,
     int childTaskDone = 0,
+    bool isReadyToResolve = false,
   }) {
     return TaskCardSignature(
       id: task.id,
@@ -362,6 +366,7 @@ class TaskCardSignature {
       acceptanceCriteriaHash: Object.hashAll(task.acceptanceCriteria),
       childTaskTotal: childTaskTotal,
       childTaskDone: childTaskDone,
+      isReadyToResolve: isReadyToResolve,
     );
   }
 
@@ -384,6 +389,7 @@ class TaskCardSignature {
   final int acceptanceCriteriaHash;
   final int childTaskTotal;
   final int childTaskDone;
+  final bool isReadyToResolve;
 
   @override
   bool operator ==(Object other) {
@@ -406,7 +412,8 @@ class TaskCardSignature {
         other.storyPoints == storyPoints &&
         other.acceptanceCriteriaHash == acceptanceCriteriaHash &&
         other.childTaskTotal == childTaskTotal &&
-        other.childTaskDone == childTaskDone;
+        other.childTaskDone == childTaskDone &&
+        other.isReadyToResolve == isReadyToResolve;
   }
 
   @override
@@ -431,6 +438,7 @@ class TaskCardSignature {
       acceptanceCriteriaHash,
       childTaskTotal,
       childTaskDone,
+      isReadyToResolve,
     );
   }
 }

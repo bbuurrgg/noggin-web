@@ -47,7 +47,7 @@ class SupabaseTaskRepository implements TaskRepository {
     required String title,
     String? description,
     String? stageId,
-    String? status,
+    String? stageName,
     String itemType = KanbanItemType.defaultValue,
     String priority = TaskPriority.defaultValue,
     String? assigneeId,
@@ -60,14 +60,18 @@ class SupabaseTaskRepository implements TaskRepository {
   }) async {
     final taskId = const Uuid().v4();
     final userId = _client.requireUserId;
+    final resolvedStageId =
+        stageId ??
+        (stageName == null || stageName.trim().isEmpty
+            ? null
+            : await _stageIdByName(boardId, stageName));
     await _client.from('tasks').insert({
       'id': taskId,
       'board_id': boardId,
       'title': _names.format(title),
       'description': _blankToNull(description),
-      if (stageId != null) 'stage_id': stageId,
-      if (stageId == null && status != null && status.trim().isNotEmpty)
-        'status': status,
+      // Without a stage, the database puts the item in the first one.
+      if (resolvedStageId != null) 'stage_id': resolvedStageId,
       'item_type': KanbanItemType.normalize(itemType),
       'priority': TaskPriority.normalize(priority),
       'task_tags': TaskTags.normalize(tags),
@@ -89,6 +93,33 @@ class SupabaseTaskRepository implements TaskRepository {
   @override
   Future<void> moveTask({required String taskId, required String stageId}) {
     return _client.from('tasks').update({'stage_id': stageId}).eq('id', taskId);
+  }
+
+  @override
+  Future<void> resolveItem(String taskId) {
+    return _client.rpc<void>(
+      'resolve_item',
+      params: {'target_item_id': taskId},
+    );
+  }
+
+  @override
+  Future<Set<String>> listItemsReadyToResolve(String boardId) async {
+    final rows = await _client.rpc<List<dynamic>>(
+      'items_ready_to_resolve',
+      params: {'target_board_id': boardId},
+    );
+    return rows.cast<String>().toSet();
+  }
+
+  /// The stage with this name on the board, matched by the database.
+  Future<String> _stageIdByName(String boardId, String stageName) async {
+    final id = await _client.rpc<String?>(
+      'stage_id_by_name',
+      params: {'target_board_id': boardId, 'stage_name': stageName},
+    );
+    if (id == null) throw UnknownStageException(stageName.trim());
+    return id;
   }
 
   @override
@@ -122,7 +153,7 @@ class SupabaseTaskRepository implements TaskRepository {
     String? itemType,
     String? title,
     String? description,
-    String? status,
+    String? stageName,
     String? priority,
     String? assigneeId,
     String? parentTaskId,
@@ -134,14 +165,24 @@ class SupabaseTaskRepository implements TaskRepository {
     bool clearDueAt = false,
     List<String>? attachmentUrls,
     List<String>? tags,
-  }) {
-    return _client
+  }) async {
+    String? stageId;
+    if (stageName != null && stageName.trim().isNotEmpty) {
+      final row =
+          await _client
+              .from('tasks')
+              .select('board_id')
+              .eq('id', taskId)
+              .single();
+      stageId = await _stageIdByName(row['board_id'] as String, stageName);
+    }
+    await _client
         .from('tasks')
         .update({
           if (itemType != null) 'item_type': KanbanItemType.normalize(itemType),
           if (title != null) 'title': _names.format(title),
           if (description != null) 'description': _blankToNull(description),
-          if (status != null) 'status': status,
+          if (stageId != null) 'stage_id': stageId,
           if (priority != null) 'priority': TaskPriority.normalize(priority),
           if (assigneeId != null) 'assignee_id': _blankToNull(assigneeId),
           if (parentTaskId != null || clearParentTaskId)

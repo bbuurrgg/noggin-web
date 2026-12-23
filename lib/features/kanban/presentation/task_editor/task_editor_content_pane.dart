@@ -3,6 +3,13 @@ part of '../task_editor_sheet.dart';
 /// Left pane: title, description, acceptance criteria, children, attachments,
 /// AI instruction and comments.
 mixin _TaskEditorContentPane on _TaskEditorStateBase, _TaskEditorActions {
+  /// How many of [items] are in their board's done stage.
+  int _doneCount(List<KanbanTask> items) {
+    final stages =
+        ref.watch(stagesProvider(widget.boardId)).valueOrNull ?? const [];
+    return items.where((item) => isTaskDone(item, stages)).length;
+  }
+
   List<Widget> _buildContentPane(
     BuildContext context, {
     required Map<String, KanbanBoardMember> memberById,
@@ -345,7 +352,7 @@ mixin _TaskEditorContentPane on _TaskEditorStateBase, _TaskEditorActions {
           title:
               childTasks.isEmpty
                   ? (_isEpic ? 'Child Stories' : 'Child Tasks')
-                  : '${_isEpic ? 'Child Stories' : 'Child Tasks'} (${childTasks.where((c) => c.status.trim().toLowerCase() == 'done').length}/${childTasks.length})',
+                  : '${_isEpic ? 'Child Stories' : 'Child Tasks'} (${_doneCount(childTasks)}/${childTasks.length})',
           children: [
             if (childTasks.isEmpty)
               Text(

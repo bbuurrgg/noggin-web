@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Runs the REST API tests against both APIs (PHP and Node) on a local
-# Supabase. CI runs this script; run it locally the same way:
+# Runs the REST API tests on a local Supabase, against the API Edge Function
+# (supabase/functions/api) and against web/api.php, the public address that
+# forwards to it. CI runs this script; run it locally the same way:
 #
 #   supabase start            # once
-#   (cd mcp-server && npm ci) # once
-#   bash api-tests/run.sh     # or: bash api-tests/run.sh php|node
+#   bash api-tests/run.sh     # or: bash api-tests/run.sh function|php
 #
 # PHP runs from `php` on the PATH, or in the official php:8.3-cli Docker
 # image when PHP is not installed.
@@ -13,7 +13,6 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 which_apis="${1:-both}"
-node_port=3999
 php_port=8088
 log_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/noggin-api-tests"
 mkdir -p "$log_dir"
@@ -24,19 +23,22 @@ if [[ -z "${API_URL:-}" || -z "${SERVICE_ROLE_KEY:-}" ]]; then
   exit 1
 fi
 export SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+function_url="$API_URL/functions/v1/api"
+# Only for these tests: the forwarder and the function share it.
+proxy_secret="local-test-proxy-secret"
 
-node_pid=""
+functions_pid=""
 php_pid=""
 php_container=""
 cleanup() {
-  [[ -n "$node_pid" ]] && kill "$node_pid" 2>/dev/null || true
+  [[ -n "$functions_pid" ]] && kill "$functions_pid" 2>/dev/null || true
   [[ -n "$php_pid" ]] && kill "$php_pid" 2>/dev/null || true
   [[ -n "$php_container" ]] && docker stop "$php_container" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
 wait_for() {
-  for _ in $(seq 1 60); do
+  for _ in $(seq 1 120); do
     curl -sf "$1/api/v1/health" >/dev/null && return 0
     sleep 0.5
   done
@@ -44,16 +46,26 @@ wait_for() {
   return 1
 }
 
-start_node() {
-  (cd mcp-server && npx tsc)
-  PORT=$node_port node mcp-server/dist/api.js >"$log_dir/node.log" 2>&1 &
-  node_pid=$!
-  wait_for "http://127.0.0.1:$node_port"
+start_function() {
+  # Links to stored files must use the address clients use, not the one the
+  # function reaches Supabase on inside Docker.
+  printf 'NOGGIN_PUBLIC_URL=%s\nNOGGIN_PROXY_SECRET=%s\n' "$API_URL" "$proxy_secret" >"$log_dir/functions.env"
+  supabase functions serve api --env-file "$log_dir/functions.env" >"$log_dir/function.log" 2>&1 &
+  functions_pid=$!
+  # `supabase start` already serves the functions; wait until `functions
+  # serve` has replaced that runtime, or the health check below could be
+  # answered by the old one just before it goes away.
+  for _ in $(seq 1 240); do
+    grep -q "Serving functions on" "$log_dir/function.log" && break
+    sleep 0.5
+  done
+  wait_for "$function_url"
 }
 
 start_php() {
   if command -v php >/dev/null; then
-    php -S "127.0.0.1:$php_port" web/api.php >"$log_dir/php.log" 2>&1 &
+    NOGGIN_API_URL="$function_url" NOGGIN_PROXY_SECRET="$proxy_secret" \
+      php -S "127.0.0.1:$php_port" web/api.php >"$log_dir/php.log" 2>&1 &
     php_pid=$!
   else
     local web_dir="$root/web"
@@ -63,8 +75,8 @@ start_php() {
     MSYS_NO_PATHCONV=1 docker run -d --rm --name "$php_container" -p "127.0.0.1:$php_port:8080" \
       --add-host=host.docker.internal:host-gateway \
       -v "$web_dir:/app:ro" \
-      -e SUPABASE_URL="${API_URL/127.0.0.1/host.docker.internal}" \
-      -e SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+      -e NOGGIN_API_URL="${function_url/127.0.0.1/host.docker.internal}" \
+      -e NOGGIN_PROXY_SECRET="$proxy_secret" \
       php:8.3-cli php -S 0.0.0.0:8080 /app/api.php >/dev/null
   fi
   wait_for "http://127.0.0.1:$php_port"
@@ -103,12 +115,13 @@ run() {
   fi
 }
 
+# The forwarder needs the function, so it is served for both runs.
+start_function
+if [[ "$which_apis" == both || "$which_apis" == function ]]; then
+  run "Edge Function" "$function_url" function
+fi
 if [[ "$which_apis" == both || "$which_apis" == php ]]; then
   start_php
-  run PHP "http://127.0.0.1:$php_port" php
-fi
-if [[ "$which_apis" == both || "$which_apis" == node ]]; then
-  start_node
-  run Node "http://127.0.0.1:$node_port" node
+  run "PHP forwarder" "http://127.0.0.1:$php_port" php
 fi
 exit $status

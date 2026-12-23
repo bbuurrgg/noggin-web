@@ -87,6 +87,15 @@ final stagesProvider = StreamProvider.autoDispose
       return ref.watch(stageRepositoryProvider).watchStages(boardId);
     });
 
+/// Ids of the board's stories and epics that the database says are ready to
+/// resolve. Fetched again whenever the board's items or stages change.
+final readyToResolveProvider = FutureProvider.autoDispose
+    .family<Set<String>, String>((ref, boardId) {
+      ref.watch(boardTasksProvider(boardId));
+      ref.watch(stagesProvider(boardId));
+      return ref.watch(taskRepositoryProvider).listItemsReadyToResolve(boardId);
+    });
+
 final boardMembersProvider = FutureProvider.autoDispose
     .family<List<KanbanBoardMember>, String>((ref, boardId) {
       return ref
@@ -268,6 +277,7 @@ void invalidateBoard(WidgetRef ref, String boardId) {
 
 void invalidateBoardTaskSideEffects(WidgetRef ref, String boardId) {
   ref.invalidate(allTasksProvider);
+  ref.invalidate(readyToResolveProvider(boardId));
   ref.invalidate(boardActivityProvider(boardId));
   ref.invalidate(notificationsProvider);
 }

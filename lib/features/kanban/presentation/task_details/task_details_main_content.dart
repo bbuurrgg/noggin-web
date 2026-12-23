@@ -65,7 +65,7 @@ mixin _TaskDetailsMainContent
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
-                  onPressed: () => _resolveItem(task, stages),
+                  onPressed: () => _resolveItem(task),
                   icon: const Icon(Icons.done_all_rounded, size: 16),
                   label: const Text('Mark Done'),
                 ),
@@ -113,7 +113,7 @@ mixin _TaskDetailsMainContent
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
-                  onPressed: () => _resolveItem(task, stages),
+                  onPressed: () => _resolveItem(task),
                   icon: const Icon(Icons.done_all_rounded, size: 16),
                   label: const Text('Resolve Epic'),
                 ),

@@ -34,7 +34,7 @@ until they are updated.
 | 1 | Commit the current work | **Done** (`54aec06`). |
 | 2 | Database migrations and RLS tests | **Done.** Every later step changes the database; without migrations and tests we cannot prove the lock-down still holds. |
 | 3 | API security essentials | They protect users now, and each one is a small migration plus a small API change once step 2 exists. |
-| 4 | Move business rules into the database, one area at a time | The largest maintainability gain, done gradually so the app keeps working. |
+| 4 | Move business rules into the database, one area at a time | **Done in the code, not yet released** (see step 4). The largest maintainability gain, done gradually so the app keeps working. |
 | 5 | API usage and developer experience | Builds on a single, stable API. |
 | 6 | Flutter clean-up and operations | Can run alongside 4 and 5. |
 
@@ -93,7 +93,7 @@ hardening row.
 
 ## 4. Architecture: one source of truth
 
-Today:
+Before (18 December 2026):
 
 ```
 Flutter app ──(direct table reads/writes)──► Supabase (Postgres + RLS + Storage)
@@ -102,7 +102,7 @@ Node REST API + MCP server ──(service-role)───────┘
 ```
 
 The same rules (validation, access checks, parent/child links, acceptance
-criteria, "ready to resolve") live in three codebases and can drift apart.
+criteria, "ready to resolve") lived in three codebases and could drift apart.
 
 Target:
 
@@ -139,9 +139,27 @@ through the same database rules, and only one API implementation remains.
   same rules. Both REST APIs dropped their own copies of these checks and
   their "To Do" defaults.
 
-Next: drop `tasks.status` once no client writes it, then one REST API. With
-the rules in the database, the PHP and Node APIs are thin enough to replace
-with one Edge Function.
+- **Done (not released):** migration `20261222000000_done_stage_and_comment_rules.sql`
+  moves the rest. The database marks each board's done stage
+  (`stages.is_done`), says which items are done and which stories and epics
+  are ready to resolve (`tasks.is_done`, `tasks.ready_to_resolve`), resolves
+  them (`resolve_item`) and finds stages by name (`stage_id_by_name`).
+  Comment rules are a trigger. The app's own completion rules
+  (`kanban_auto_completion.dart`) are deleted; the app reads these instead.
+  Members and invites were already database functions
+  (`add_board_member_by_identifier`, `accept_board_invite`, …).
+- **Done (not released):** the app, the API and the MCP server no longer
+  write `tasks.status`; they send stage ids or names the database resolves.
+  The column stays as a read-only copy of the stage name until store
+  versions from before 20261220 are gone, because they still write it.
+  Then a migration drops it.
+- **Done (not released):** one REST API, the Edge Function
+  `supabase/functions/api`. `web/api.php` forwards the public address to it
+  and no longer holds the service-role key. The Node API
+  (`mcp-server/src/api.ts`) is deleted. The rollout steps are in
+  ENGINEERING.md, "Rolling out the single REST API".
+
+Still open: drop `tasks.status` once old store versions are gone.
 
 ## 5. API usage and developer experience
 

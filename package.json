@@ -3,9 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "start:api": "npm --prefix mcp-server run start:api",
-    "start:mcp": "npm --prefix mcp-server run start:mcp",
-    "build:api": "npm --prefix mcp-server run build"
+    "start:mcp": "npm --prefix mcp-server start",
+    "build:mcp": "npm --prefix mcp-server run build"
   }
 }
-

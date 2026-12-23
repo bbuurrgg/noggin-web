@@ -62,9 +62,9 @@ export class SupabaseBackend implements CraneTaskBackend {
   }
 
   async listItems(workspaceId: string, filters: ItemFilters): Promise<Row[]> {
-    let query = this.client.from('tasks').select('*').eq('board_id', workspaceId);
+    let query = this.client.from('tasks').select('*, is_done, ready_to_resolve').eq('board_id', workspaceId);
     if (filters.item_type) query = query.eq('item_type', filters.item_type);
-    if (filters.status) query = query.eq('status', filters.status);
+    if (filters.status) query = query.eq('stage_id', await this.stageId(workspaceId, filters.status));
     if (filters.priority) query = query.eq('priority', filters.priority);
     if (filters.parent_task_id) query = query.eq('parent_task_id', filters.parent_task_id);
     if (filters.search) {
@@ -78,11 +78,11 @@ export class SupabaseBackend implements CraneTaskBackend {
 
   async getItem(itemId: string): Promise<Row> {
     const [item, comments, children] = await Promise.all([
-      this.client.from('tasks').select('*').eq('id', itemId).maybeSingle(),
+      this.client.from('tasks').select('*, is_done, ready_to_resolve').eq('id', itemId).maybeSingle(),
       this.client.from('task_comments').select('*').eq('task_id', itemId).order('created_at', { ascending: true }),
       this.client
         .from('tasks')
-        .select('id, title, item_type, status, priority, story_points')
+        .select('id, title, item_type, status, stage_id, priority, story_points, is_done')
         .eq('parent_task_id', itemId),
     ]);
     if (item.error || !item.data) throw new BackendError('Item not found or inaccessible.');
@@ -97,7 +97,8 @@ export class SupabaseBackend implements CraneTaskBackend {
         title: item.title,
         description: item.description ?? null,
         item_type: item.item_type,
-        status: item.status ?? null,
+        // Without a stage, the database uses the board's first one.
+        ...(item.status ? { stage_id: await this.stageId(workspaceId, item.status) } : {}),
         priority: item.priority,
         story_points: item.story_points ?? null,
         parent_task_id: item.parent_task_id ?? null,
@@ -114,9 +115,10 @@ export class SupabaseBackend implements CraneTaskBackend {
   }
 
   async updateItem(itemId: string, patch: ItemPatch): Promise<ItemResult> {
-    const { tags, ...rest } = patch;
+    const { tags, status, ...rest } = patch;
     const payload: Row = {
       ...rest,
+      ...(status ? { stage_id: await this.stageId(await this.boardOf(itemId), status) } : {}),
       ...(tags !== undefined ? { task_tags: tags } : {}),
       updated_at: new Date().toISOString(),
       ...(this.userId ? { updated_by: this.userId } : {}),
@@ -129,6 +131,38 @@ export class SupabaseBackend implements CraneTaskBackend {
       .single();
     if (error || !data) throw new BackendError(`Failed to update item: ${error?.message ?? 'not found'}`);
     return data;
+  }
+
+  async resolveItem(itemId: string): Promise<ItemResult> {
+    const { error } = await this.client.rpc('resolve_item', {
+      target_item_id: itemId,
+      acting_user: this.userId ?? null,
+    });
+    if (error) throw new BackendError(`Failed to resolve item: ${error.message}`);
+    const { data, error: readError } = await this.client
+      .from('tasks')
+      .select('id, title, status')
+      .eq('id', itemId)
+      .single();
+    if (readError || !data) throw new BackendError('Item not found or inaccessible.');
+    return data;
+  }
+
+  /** The id of the board's stage with this name (the database matches names). */
+  private async stageId(boardId: string, name: string): Promise<string> {
+    const { data, error } = await this.client.rpc('stage_id_by_name', {
+      target_board_id: boardId,
+      stage_name: name,
+    });
+    if (error) throw new BackendError(`Failed to find stage: ${error.message}`);
+    if (typeof data !== 'string') throw new BackendError(`There is no stage named "${name.trim()}" on this board.`);
+    return data;
+  }
+
+  private async boardOf(itemId: string): Promise<string> {
+    const { data, error } = await this.client.from('tasks').select('board_id').eq('id', itemId).maybeSingle();
+    if (error || !data) throw new BackendError('Item not found or inaccessible.');
+    return data.board_id as string;
   }
 
   async deleteItem(itemId: string): Promise<void> {

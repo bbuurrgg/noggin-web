@@ -1,5 +1,5 @@
 import 'package:crane_task/core/widgets/app_markdown_text.dart';
-import 'package:crane_task/features/kanban/domain/kanban_auto_completion.dart';
+import 'package:crane_task/features/kanban/domain/kanban_done_stage.dart';
 import 'package:crane_task/features/kanban/domain/kanban_task.dart';
 import 'package:crane_task/features/kanban/presentation/kanban_board.dart';
 import 'package:flutter/material.dart';
@@ -277,124 +277,29 @@ void main() {
     },
   );
 
-  test(
-    'kanban_auto_completion detects Story and Epic resolution readiness correctly',
-    () {
-      final stages = <KanbanStage>[
-        const KanbanStage(
-          id: 's1',
-          boardId: 'b1',
-          name: 'Backlog',
-          sortOrder: 0,
-        ),
-        const KanbanStage(
-          id: 's2',
-          boardId: 'b1',
-          name: 'In Progress',
-          sortOrder: 1,
-        ),
-        const KanbanStage(id: 's3', boardId: 'b1', name: 'Done', sortOrder: 2),
-      ];
-      expect(findDoneStageName(stages), 'Done');
+  test('the done stage is the one the database marks, not a name guess', () {
+    const stages = [
+      KanbanStage(id: 's1', boardId: 'b1', name: 'Done', sortOrder: 0),
+      KanbanStage(
+        id: 's2',
+        boardId: 'b1',
+        name: 'Shipped',
+        sortOrder: 1,
+        isDone: true,
+      ),
+    ];
+    expect(doneStageOf(stages)?.id, 's2');
+    expect(doneStageOf(const <KanbanStage>[]), isNull);
 
-      // 1. Story with acceptance criteria
-      final storyWithCriteria = buildTask(
-        id: 'story-ac',
-        title: 'Story with criteria',
-        itemType: KanbanItemType.story,
-        status: 'In Progress',
-        acceptanceCriteria: const [
-          StoryAcceptanceCriterion(id: 'c1', text: 'Crit 1', isCompleted: true),
-          StoryAcceptanceCriterion(
-            id: 'c2',
-            text: 'Crit 2',
-            isCompleted: false,
-          ),
-        ],
-      );
-      expect(
-        isStoryReadyToResolve(storyWithCriteria, [storyWithCriteria]),
-        isFalse,
-      );
-
-      final completedStory = storyWithCriteria.copyWith(
-        acceptanceCriteria: const [
-          StoryAcceptanceCriterion(id: 'c1', text: 'Crit 1', isCompleted: true),
-          StoryAcceptanceCriterion(id: 'c2', text: 'Crit 2', isCompleted: true),
-        ],
-      );
-      expect(isStoryReadyToResolve(completedStory, [completedStory]), isTrue);
-
-      // 2. Story with child tasks
-      final subtask1 = buildTask(
-        id: 'task-sub1',
-        parentTaskId: completedStory.id,
-        itemType: KanbanItemType.task,
-        status: 'Done',
-      );
-      final subtask2 = buildTask(
-        id: 'task-sub2',
-        parentTaskId: completedStory.id,
-        itemType: KanbanItemType.task,
-        status: 'In Progress',
-      );
-      expect(
-        isStoryReadyToResolve(completedStory, [
-          completedStory,
-          subtask1,
-          subtask2,
-        ]),
-        isFalse,
-      );
-
-      final allTasksDoneStory = <KanbanTask>[
-        completedStory,
-        subtask1,
-        subtask2.copyWith(status: 'Done'),
-      ];
-      expect(isStoryReadyToResolve(completedStory, allTasksDoneStory), isTrue);
-
-      // 3. Epic with child stories
-      final epic = buildTask(
-        id: 'epic-test',
-        title: 'Test Epic',
-        itemType: KanbanItemType.epic,
-        status: 'In Progress',
-      );
-      final childStory1 = buildTask(
-        id: 'story-c1',
-        parentTaskId: epic.id,
-        itemType: KanbanItemType.story,
-        status: 'Done',
-      );
-      final childStory2 = buildTask(
-        id: 'story-c2',
-        parentTaskId: epic.id,
-        itemType: KanbanItemType.story,
-        status: 'In Progress',
-      );
-      expect(
-        isEpicReadyToResolve(epic, [epic, childStory1, childStory2]),
-        isFalse,
-      );
-
-      expect(
-        willStoryCompletionFinishEpic(
-          completedStory: childStory2,
-          parentEpic: epic,
-          allBoardTasks: [epic, childStory1, childStory2],
-        ),
-        isTrue,
-      );
-
-      final allStoriesDoneEpic = <KanbanTask>[
-        epic,
-        childStory1,
-        childStory2.copyWith(status: 'Done'),
-      ];
-      expect(isEpicReadyToResolve(epic, allStoriesDoneEpic), isTrue);
-    },
-  );
+    final shipped = buildTask(id: 'a').copyWith(stageId: 's2');
+    final namedDone = buildTask(
+      id: 'b',
+      status: 'Done',
+    ).copyWith(stageId: 's1');
+    expect(isTaskDone(shipped, stages), isTrue);
+    expect(isTaskDone(namedDone, stages), isFalse);
+    expect(isTaskDone(buildTask(id: 'c'), stages), isFalse);
+  });
 
   test(
     'Story supports custom arbitrary points, starts blank, and detaches/attaches to epics',

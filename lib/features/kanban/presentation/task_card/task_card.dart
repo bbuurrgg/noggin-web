@@ -6,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/debug_rebuild_counter.dart';
 import '../../../../core/utils/friendly_error_message.dart';
 import '../../data/kanban_providers.dart';
+import '../../domain/kanban_done_stage.dart';
 import '../../domain/kanban_task.dart';
 import 'task_card_content.dart';
 
@@ -228,6 +229,14 @@ class _MemoizedTaskCardContentState
     final boardTasks =
         ref.watch(boardTasksProvider(widget.task.boardId)).valueOrNull ??
         const <KanbanTask>[];
+    final stages =
+        ref.watch(stagesProvider(widget.task.boardId)).valueOrNull ??
+        const <KanbanStage>[];
+    final isReadyToResolve = ref.watch(
+      readyToResolveProvider(
+        widget.task.boardId,
+      ).select((ready) => ready.valueOrNull?.contains(widget.task.id) ?? false),
+    );
 
     String? parentItemLabel;
     String? parentItemId;
@@ -254,7 +263,7 @@ class _MemoizedTaskCardContentState
       for (final candidate in boardTasks) {
         if (candidate.parentTaskId == widget.task.id) {
           childItemTotal++;
-          if (candidate.status.trim().toLowerCase() == 'done') {
+          if (isTaskDone(candidate, stages)) {
             childItemDone++;
           }
         }
@@ -267,6 +276,7 @@ class _MemoizedTaskCardContentState
       parentStoryLabel: parentItemLabel,
       childTaskTotal: childItemTotal,
       childTaskDone: childItemDone,
+      isReadyToResolve: isReadyToResolve,
     );
     final cachedContent = _content;
     if (_signature == signature &&
@@ -288,6 +298,7 @@ class _MemoizedTaskCardContentState
       parentIsEpic: parentIsEpic,
       childTaskTotal: childItemTotal,
       childTaskDone: childItemDone,
+      isReadyToResolve: isReadyToResolve,
       boardTasks: boardTasks,
     );
     return _content!;

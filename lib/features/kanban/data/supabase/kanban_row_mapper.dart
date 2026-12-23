@@ -21,6 +21,7 @@ abstract final class KanbanRowMapper {
       name: row['name'] as String,
       sortOrder: row['sort_order'] as int? ?? 0,
       colorValue: row['color_value'] as int?,
+      isDone: row['is_done'] as bool? ?? false,
     );
   }
 

@@ -223,6 +223,9 @@ class _DashboardScreenState extends _DashboardStateBase
             );
           } else if (effectiveView == DashboardView.home) {
             final tasksValue = ref.watch(boardTasksProvider(selectedBoardId));
+            final stages =
+                ref.watch(stagesProvider(selectedBoardId)).valueOrNull ??
+                const <KanbanStage>[];
             final user = ref.watch(currentUserProvider);
             final profile = ref.watch(currentUserProfileProvider).valueOrNull;
             final home = tasksValue.when(
@@ -240,6 +243,7 @@ class _DashboardScreenState extends _DashboardStateBase
                     selectedBoard: currentBoard,
                     selectedBoardId: selectedBoardId,
                     tasks: tasks,
+                    stages: stages,
                     currentUserId: user?.id,
                     displayName:
                         profile?.displayName.isNotEmpty == true

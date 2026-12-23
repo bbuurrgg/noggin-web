@@ -139,6 +139,19 @@ export function registerItemTools(server: McpServer) {
   );
 
   server.tool(
+    'resolve_item',
+    "Mark an item as done: move it to its board's done stage. Item details show ready_to_resolve once a story's criteria and children, or an epic's stories, are all done.",
+    {
+      item_id: z.string().uuid().describe('The UUID of the item to resolve'),
+    },
+    ({ item_id }) =>
+      runTool(async (backend) => {
+        const item = await backend.resolveItem(item_id);
+        return `Resolved "${item.title}": it is now in "${item.status}".`;
+      })
+  );
+
+  server.tool(
     'delete_item',
     'Permanently delete a task, story, bug or epic.',
     {

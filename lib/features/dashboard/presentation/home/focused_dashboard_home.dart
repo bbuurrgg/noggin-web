@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../kanban/domain/kanban_done_stage.dart';
 import '../../../kanban/domain/kanban_task.dart';
 import '../screen/dashboard_view.dart';
 import 'dashboard_cards.dart';
@@ -13,6 +14,7 @@ class FocusedDashboardHome extends StatelessWidget {
     required this.selectedBoard,
     required this.selectedBoardId,
     required this.tasks,
+    this.stages = const [],
     required this.currentUserId,
     required this.displayName,
     required this.canEditBoard,
@@ -28,6 +30,10 @@ class FocusedDashboardHome extends StatelessWidget {
   final KanbanBoard? selectedBoard;
   final String selectedBoardId;
   final List<KanbanTask> tasks;
+
+  /// The stages of the shown boards; the database marks each board's done
+  /// stage.
+  final List<KanbanStage> stages;
   final String? currentUserId;
   final String? displayName;
   final bool canEditBoard;
@@ -54,7 +60,8 @@ class FocusedDashboardHome extends StatelessWidget {
                 .where((task) => projectBoardIds.contains(task.boardId))
                 .toList()
             : tasks;
-    final activeTasks = dashboardTasks.where((task) => !_isDone(task)).toList();
+    final activeTasks =
+        dashboardTasks.where((task) => !isTaskDone(task, stages)).toList();
     final myTasks =
         activeTasks
             .where(
@@ -165,8 +172,14 @@ class FocusedDashboardHome extends StatelessWidget {
       showBoardName: selectedBoardId == demoBoardId,
       onOpenTask: onOpenTask,
     );
-    final stayOnTrackSection = StayOnTrackCard(tasks: dashboardTasks);
-    final calendarSection = DashboardCalendarCard(tasks: dashboardTasks);
+    final stayOnTrackSection = StayOnTrackCard(
+      tasks: dashboardTasks,
+      stages: stages,
+    );
+    final calendarSection = DashboardCalendarCard(
+      tasks: dashboardTasks,
+      stages: stages,
+    );
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 80),
@@ -400,14 +413,6 @@ class FocusedDashboardHome extends StatelessWidget {
       return 'Good day';
     }
     return 'Good evening';
-  }
-
-  static bool _isDone(KanbanTask task) {
-    final status = task.status.toLowerCase();
-    return status == 'done' ||
-        status == 'complete' ||
-        status == 'completed' ||
-        status.contains('done');
   }
 
   static int _taskPrioritySort(KanbanTask a, KanbanTask b) {

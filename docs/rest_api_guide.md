@@ -4,30 +4,29 @@ The Noggin REST API allows external websites, customer portals, bug report forms
 
 ---
 
-## 1. Getting Started & Starting the Server
+## 1. Getting Started
 
-The API server runs in Node.js / Express inside the `mcp-server/` directory.
+The API is a Supabase Edge Function (`supabase/functions/api`). Call it at
+your site's public address, which forwards to the function:
 
-### Build and Start
-```bash
-cd mcp-server
-npm install
-npm run build
-npm run start:api
+```
+https://yourdomain.com/noggin/api/v1
 ```
 
-The API server will listen by default on `http://localhost:3000` (configurable via `PORT` environment variable).
+The function's own address, `https://<project-ref>.supabase.co/functions/v1/api/v1`,
+works the same way. The examples below use `$NOGGIN_API` for either.
 
 ### Health Check
 ```bash
-curl http://localhost:3000/api/v1/health
+curl "$NOGGIN_API/health"
 ```
 **Response:**
 ```json
 {
   "status": "ok",
-  "version": "1.0.0",
-  "timestamp": "2026-11-12T12:00:00.000Z"
+  "service": "noggin-api",
+  "version": "3.0.0",
+  "timestamp": "2026-12-22T12:00:00.000Z"
 }
 ```
 
@@ -201,11 +200,18 @@ are returned unchanged; a stored file from another board gets
 create or move an item, give either:
 
 - `stage_id`: a stage id from `GET /api/v1/boards/:boardId` (`board.stages`), or
-- `status`: a stage name, such as `"In Progress"` (case and extra spaces are
-  ignored).
+- `stage` (or the older name `status`): a stage name, such as
+  `"In Progress"` (case and extra spaces are ignored).
 
 With neither, a new item goes into the board's first stage. Responses carry
-both `stage_id` and `status` (the stage's current name).
+`stage_id` and `status` (the stage's current name, for reading only), plus:
+
+- `is_done`: whether the item is in its board's done stage. Each board has
+  one; `GET /api/v1/boards/:boardId` gives it as `done_stage_id` and marks
+  it with `is_done` in `stages`.
+- `ready_to_resolve`: whether a story's acceptance criteria and child items,
+  or an epic's child stories, are all done, so it can be resolved
+  (section 4.6).
 
 **Rules checked for every item**, whichever client sends it. A request that
 breaks one gets `400` with a message saying what was wrong:
@@ -220,7 +226,7 @@ breaks one gets `400` with a message saying what was wrong:
 Creates a high-level Story item with story points, acceptance criteria, and optional attachments.
 
 ```bash
-curl -X POST "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/stories" \
+curl -X POST "$NOGGIN_API/boards/YOUR_BOARD_ID/stories" \
   -H "Authorization: Bearer ngn_live_..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -302,17 +308,18 @@ curl -X POST "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/stories" \
 #### Query Parameters:
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `item_type` | `string` | Filter by `story`, `task`, or `epic`. |
-| `status` | `string` | Filter by stage name, exactly as the board shows it (e.g. `In Progress`). |
+| `item_type` | `string` | Filter by `story`, `task`, `bug` or `epic`. |
+| `stage_id` | `string` | Filter by stage id. |
+| `stage` | `string` | Filter by stage name, ignoring case (e.g. `in progress`); `status` is accepted too. An unknown name is a `400`. |
 | `priority` | `string` | Filter by `low`, `medium`, `high`, `urgent`. |
 | `parent_task_id` | `string` | List subtasks belonging to a specific story. |
 | `search` | `string` | Case-insensitive substring match on title/description. |
-| `limit` | `number` | Default: 50. Max: 100. |
+| `limit` | `number` | Default: 100. Max: 500. |
 | `offset` | `number` | Pagination offset. |
 
 **Example:**
 ```bash
-curl "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/items?item_type=story&status=To%20Do" \
+curl "$NOGGIN_API/boards/YOUR_BOARD_ID/items?item_type=story&stage=To%20Do" \
   -H "Authorization: Bearer ngn_live_..."
 ```
 
@@ -321,7 +328,7 @@ curl "http://localhost:3000/api/v1/boards/YOUR_BOARD_ID/items?item_type=story&st
 ### 4.4 Get Single Item Details
 **Endpoint:** `GET /api/v1/items/:itemId`
 
-Returns full item details, along with its child tasks and recent comments.
+Returns the item with its child items and comments.
 
 **Response:**
 ```json
@@ -330,12 +337,14 @@ Returns full item details, along with its child tasks and recent comments.
     "id": "c1f7a28e-87a3-48b4-8e10-c4193b2a0fb2",
     "title": "Stripe Checkout Integration",
     "item_type": "story",
-    "attachments": [ "..." ],
-    "child_tasks": [
-      { "id": "...", "title": "Configure Stripe webhooks", "status": "To Do" }
+    "is_done": false,
+    "ready_to_resolve": false,
+    "attachment_urls": [ "..." ],
+    "child_items": [
+      { "id": "...", "title": "Configure Stripe webhooks", "status": "To Do", "is_done": false }
     ],
     "comments": [
-      { "id": "...", "content": "Sandbox keys tested successfully." }
+      { "id": "...", "body": "Sandbox keys tested successfully." }
     ]
   }
 }
@@ -346,25 +355,38 @@ Returns full item details, along with its child tasks and recent comments.
 ### 4.5 Update an Item
 **Endpoint:** `PATCH /api/v1/items/:itemId`
 
-Supports partial updates to title, description, `stage_id` or `status` (moves the item; see "Stages" above), story_points, acceptance_criteria, priority, attachments, and assignee.
+Supports partial updates to title, description, `stage_id` or `stage` (moves the item; see "Stages" above), story_points, acceptance_criteria, priority, tags, due_at and attachments.
 
 ```bash
-curl -X PATCH "http://localhost:3000/api/v1/items/ITEM_ID" \
+curl -X PATCH "$NOGGIN_API/items/ITEM_ID" \
   -H "Authorization: Bearer ngn_live_..." \
   -H "Content-Type: application/json" \
   -d '{
-    "status": "Done",
+    "stage": "In Review",
     "story_points": 8
   }'
 ```
 
 ---
 
-### 4.6 Delete an Item
+### 4.6 Resolve an Item
+**Endpoint:** `POST /api/v1/items/:itemId/resolve`
+
+Moves the item to its board's done stage and returns it. Use it when
+`ready_to_resolve` is `true`, or to close any item. Needs write access.
+
+```bash
+curl -X POST "$NOGGIN_API/items/ITEM_ID/resolve" \
+  -H "Authorization: Bearer ngn_live_..."
+```
+
+---
+
+### 4.7 Delete an Item
 **Endpoint:** `DELETE /api/v1/items/:itemId`
 
 ```bash
-curl -X DELETE "http://localhost:3000/api/v1/items/ITEM_ID" \
+curl -X DELETE "$NOGGIN_API/items/ITEM_ID" \
   -H "Authorization: Bearer ngn_live_..."
 ```
 
@@ -376,13 +398,16 @@ curl -X DELETE "http://localhost:3000/api/v1/items/ITEM_ID" \
 **Endpoint:** `POST /api/v1/items/:itemId/comments`
 
 ```bash
-curl -X POST "http://localhost:3000/api/v1/items/ITEM_ID/comments" \
+curl -X POST "$NOGGIN_API/items/ITEM_ID/comments" \
   -H "Authorization: Bearer ngn_live_..." \
   -H "Content-Type: application/json" \
   -d '{
-    "content": "Deployed to staging environment. Ready for QA testing."
+    "body": "Deployed to staging environment. Ready for QA testing."
   }'
 ```
+
+The text is trimmed and must be 1 to 2,000 characters; the comment is
+recorded on the item's board as the key's user.
 
 ### 5.2 List Comments
 **Endpoint:** `GET /api/v1/items/:itemId/comments`
@@ -410,7 +435,7 @@ Here is a ready-to-use snippet for a website customer feedback or bug report wid
   </form>
 
   <script>
-    const NOGGIN_API = "http://localhost:3000/api/v1";
+    const NOGGIN_API = "$NOGGIN_API";
     const BOARD_ID = "YOUR_BOARD_ID";
     const API_KEY = "ngn_live_YOUR_KEY_HERE";
 
@@ -483,7 +508,8 @@ Noggin also provides an MCP server for AI coding assistants (Claude Desktop, Cur
 
 ```bash
 cd mcp-server
-npm run start:mcp
+npm ci && npm run build
+npm start
 ```
 
 ### Available MCP Tools:
@@ -493,6 +519,8 @@ npm run start:mcp
 - `create_item`
 - `create_story`
 - `update_item`
+- `move_item`
+- `resolve_item`
 - `upload_attachment` (Direct Base64 file upload into Supabase Storage)
 - `add_comment`
 - `list_board_members`

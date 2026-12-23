@@ -85,6 +85,11 @@ export class RestBackend implements CraneTaskBackend {
     return summarise(item);
   }
 
+  async resolveItem(itemId: string): Promise<ItemResult> {
+    const { item } = await this.request<{ item: Row }>('POST', `/items/${encodeURIComponent(itemId)}/resolve`);
+    return summarise(item);
+  }
+
   async deleteItem(itemId: string): Promise<void> {
     await this.request('DELETE', `/items/${encodeURIComponent(itemId)}`);
   }

@@ -69,16 +69,22 @@ export async function createUser(label) {
 
 /** Creates a board as [user] through the database function the app uses. */
 export async function createBoard(user, name) {
-  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/create_board`, {
-    method: 'POST',
-    headers: { apikey: anonKey, Authorization: `Bearer ${user.token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ board_name: `${name} ${runId}` }),
-  });
-  const id = await json(response);
-  if (!response.ok || typeof id !== 'string') {
+  // A token used the moment it is issued can look "issued in the future" to
+  // PostgREST when the Docker clock is a second off: wait and try again.
+  for (let attempt = 1; ; attempt++) {
+    const response = await fetch(`${supabaseUrl}/rest/v1/rpc/create_board`, {
+      method: 'POST',
+      headers: { apikey: anonKey, Authorization: `Bearer ${user.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ board_name: `${name} ${runId}` }),
+    });
+    const id = await json(response);
+    if (response.ok && typeof id === 'string') return id;
+    if (id?.code === 'PGRST303' && attempt < 5) {
+      await sleep(1000);
+      continue;
+    }
     throw new Error(`could not create board ${name}: ${response.status} ${JSON.stringify(id)}`);
   }
-  return id;
 }
 
 export async function addMember(boardId, user, role) {

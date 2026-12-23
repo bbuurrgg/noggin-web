@@ -12,15 +12,17 @@ abstract interface class TaskRepository {
   /// Creates an item and returns its id. The database assigns its
   /// per-board item number.
   ///
-  /// The item goes into [stageId] if given, else the stage named [status],
-  /// else the board's first stage. The database rejects a stage that is not
-  /// on the board.
+  /// The item goes into [stageId] if given, else the stage named
+  /// [stageName] (matched by the database, ignoring case and extra spaces),
+  /// else the board's first stage. An unknown name throws
+  /// [UnknownStageException]; the database rejects a stage that is not on
+  /// the board.
   Future<String> createTask({
     required String boardId,
     required String title,
     String? description,
     String? stageId,
-    String? status,
+    String? stageName,
     String itemType = KanbanItemType.defaultValue,
     String priority = TaskPriority.defaultValue,
     String? assigneeId,
@@ -35,6 +37,13 @@ abstract interface class TaskRepository {
   /// Moves an item to another stage on its board.
   Future<void> moveTask({required String taskId, required String stageId});
 
+  /// Moves an item to its board's done stage.
+  Future<void> resolveItem(String taskId);
+
+  /// Ids of the board's stories and epics that are ready to resolve: not
+  /// done, with all their acceptance criteria and child items complete.
+  Future<Set<String>> listItemsReadyToResolve(String boardId);
+
   /// Best match for a title said aloud: exact (ignoring case and
   /// punctuation) first, then partial.
   Future<KanbanTask?> findTaskBySpokenTitle(String boardId, String spokenTitle);
@@ -42,14 +51,15 @@ abstract interface class TaskRepository {
   Future<void> updateTaskTitle({required String taskId, required String title});
 
   /// Updates only the fields that are given. Use the `clear…` flags to set a
-  /// nullable field back to null. A [status] moves the item to the stage
-  /// with that name.
+  /// nullable field back to null. A [stageName] moves the item to the stage
+  /// with that name on its board; an unknown name throws
+  /// [UnknownStageException].
   Future<void> updateTask({
     required String taskId,
     String? itemType,
     String? title,
     String? description,
-    String? status,
+    String? stageName,
     String? priority,
     String? assigneeId,
     String? parentTaskId,
@@ -87,4 +97,14 @@ abstract interface class TaskRepository {
   Future<void> clearTaskDescription(String taskId);
 
   Future<void> deleteTask(String taskId);
+}
+
+/// A stage name that matches no stage on the item's board.
+class UnknownStageException implements Exception {
+  const UnknownStageException(this.stageName);
+
+  final String stageName;
+
+  @override
+  String toString() => 'There is no stage named "$stageName" on this board.';
 }

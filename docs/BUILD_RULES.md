@@ -25,9 +25,9 @@ first place that was handy.
 | Checking the shape of an API request (types, required fields, sizes) and who may call it | **The REST API** handler |
 | Something used by several features (theme, icons, error messages, config) | **`lib/core/`** |
 
-The test for "database or client": if the PHP API, the Node API, the MCP
-server and an old app version would each have to repeat it to stay correct,
-it belongs in the database.
+The test for "database or client": if the REST API, the MCP server and an
+old app version would each have to repeat it to stay correct, it belongs in
+the database.
 
 ## 2. Flutter app
 
@@ -129,7 +129,7 @@ presentation ──► domain ◄── data
     at once (`create_board`, `delete_stage`). *Review.*
 21. **Rejections explain themselves.** Raise with `errcode =
     'check_violation'` (`23514`) and a message written for the person using
-    the app; both APIs pass that message through as a `400`. *Review.*
+    the app; the REST API passes that message through as a `400`. *Review.*
 22. **Every rule has a pgTAP test** in `supabase/tests/database/`, including
     the case that must fail, and, for trigger rules, a write as the service
     role. *CI* (`supabase test db`).
@@ -137,13 +137,18 @@ presentation ──► domain ◄── data
     in `alter table … disable trigger user` / `enable trigger user` so they
     log no activity and send no notifications. *Review.*
 
-## 4. REST APIs and the MCP server
+## 4. The REST API and the MCP server
 
-Two REST APIs exist (`web/api.php`, `mcp-server/src/api.ts`) until they are
-merged; see [DEC2026-direction.md](DEC2026-direction.md).
+There is one REST API: the Edge Function in `supabase/functions/api`, one
+module per concern (`auth`, `access`, `validate`, `images`, `boards`,
+`items`). `web/api.php` only forwards the public `/noggin/api/v1` address to
+it and holds no database key.
 
-24. **Change both APIs together** and keep their behaviour the same:
-    routes, fields, defaults and errors. *Review.*
+24. **Change the API in the function only.** The forwarder passes requests
+    and responses through unchanged; it gains logic only to forward
+    something new (a header, say). Clients never write `tasks.status`: they
+    send a stage id, or a stage name the database resolves
+    (`stage_id_by_name`). *Review.*
 25. **Authorise every request** before touching data: resolve the key or
     token, check the scope (`read`/`write`), then the caller's role on the
     board with `api_board_role`. The service-role key is never sent to a
@@ -154,8 +159,8 @@ merged; see [DEC2026-direction.md](DEC2026-direction.md).
     *Review.*
 27. **Errors** are `{ "error": "<Code>", "message": "<sentence>" }` with the
     right status. Never send raw database or exception text to a client: log
-    it and return a generic message (Node: `sendDatabaseError`; PHP:
-    `fail_upstream`). *Review.*
+    it and return a generic message (`databaseError` in `http.ts`).
+    *Review.*
 28. **Credentials only in headers** (`Authorization` or `X-API-Key`), never
     in query strings. *Review.*
 29. **MCP tools describe themselves for a model**: say what the tool does
@@ -199,7 +204,7 @@ merged; see [DEC2026-direction.md](DEC2026-direction.md).
 | Repository or row mapping | Unit test of the mapper or the parsing helper |
 | New or changed screen | Widget test with `pumpTestApp` and `FakeKanbanRepository` for its main path |
 | Pure domain logic | Unit test |
-| API route | A test in `api-tests/` for the allowed and refused cases, passing on both APIs (`bash api-tests/run.sh`); a new route also gets a row in the access matrix in `access.test.mjs` |
+| API route | A test in `api-tests/` for the allowed and refused cases, passing against the function and the forwarder (`bash api-tests/run.sh`); a new route also gets a row in the access matrix in `access.test.mjs` |
 
 Tests describe behaviour in their names ("an unknown stage name is
 rejected"), not implementation.

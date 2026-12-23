@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../../../kanban/domain/kanban_done_stage.dart';
 import '../../../kanban/domain/kanban_task.dart';
 import 'dashboard_metrics.dart';
 
 class StayOnTrackCard extends StatelessWidget {
-  const StayOnTrackCard({super.key, required this.tasks});
+  const StayOnTrackCard({
+    super.key,
+    required this.tasks,
+    this.stages = const [],
+  });
 
   final List<KanbanTask> tasks;
+  final List<KanbanStage> stages;
 
   @override
   Widget build(BuildContext context) {
@@ -94,19 +100,18 @@ class StayOnTrackCard extends StatelessWidget {
     );
   }
 
-  static bool _isDone(KanbanTask task) {
-    final status = task.status.toLowerCase();
-    return status == 'done' ||
-        status == 'complete' ||
-        status == 'completed' ||
-        status.contains('done');
-  }
+  bool _isDone(KanbanTask task) => isTaskDone(task, stages);
 }
 
 class DashboardCalendarCard extends StatelessWidget {
-  const DashboardCalendarCard({super.key, required this.tasks});
+  const DashboardCalendarCard({
+    super.key,
+    required this.tasks,
+    this.stages = const [],
+  });
 
   final List<KanbanTask> tasks;
+  final List<KanbanStage> stages;
 
   @override
   Widget build(BuildContext context) {
@@ -212,13 +217,7 @@ class DashboardCalendarCard extends StatelessWidget {
     );
   }
 
-  static bool _isDone(KanbanTask task) {
-    final status = task.status.toLowerCase();
-    return status == 'done' ||
-        status == 'complete' ||
-        status == 'completed' ||
-        status.contains('done');
-  }
+  bool _isDone(KanbanTask task) => isTaskDone(task, stages);
 
   static String _formatMonth(DateTime date) {
     const months = [

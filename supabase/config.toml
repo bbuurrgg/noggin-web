@@ -417,3 +417,7 @@ enabled = true
 # key is not a JWT, so the gateway must not require one.
 [functions.username-sign-in]
 verify_jwt = false
+
+# The REST API checks its own credentials (API keys and user tokens).
+[functions.api]
+verify_jwt = false

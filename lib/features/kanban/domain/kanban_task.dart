@@ -304,6 +304,7 @@ class KanbanStage {
     required this.name,
     required this.sortOrder,
     this.colorValue,
+    this.isDone = false,
   });
 
   final String id;
@@ -311,6 +312,10 @@ class KanbanStage {
   final String name;
   final int sortOrder;
   final int? colorValue;
+
+  /// Whether this is the board's done stage. The database marks exactly one
+  /// stage per board; see [doneStageOf].
+  final bool isDone;
 }
 
 class KanbanBoardMember {

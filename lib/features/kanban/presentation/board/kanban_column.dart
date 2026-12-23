@@ -5,7 +5,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/debug_rebuild_counter.dart';
 import '../../../../core/utils/friendly_error_message.dart';
 import '../../data/kanban_providers.dart';
-import '../../domain/kanban_auto_completion.dart';
+import '../../domain/kanban_done_stage.dart';
 import '../../domain/kanban_task.dart';
 import '../kanban_board.dart';
 import '../task_card/task_card.dart';
@@ -48,165 +48,60 @@ class _KanbanColumnState extends ConsumerState<KanbanColumn> {
     super.dispose();
   }
 
-  void _checkAutoCompletionAfterDrop({
-    required KanbanTask droppedTask,
-    required String targetStatus,
+  /// After an item reaches the done stage, offers to resolve its parent
+  /// story or epic if the database says the parent is now ready, and then
+  /// the parent's own parent in turn.
+  Future<void> _offerToResolveParent({
+    required KanbanTask item,
     required List<KanbanTask> boardTasks,
-  }) {
+  }) async {
+    final parentId = item.parentTaskId;
+    if (parentId == null) return;
+    final parent = boardTasks.where((t) => t.id == parentId).firstOrNull;
+    if (parent == null || !(parent.isStory || parent.isEpic)) return;
+
+    final tasks = ref.read(taskRepositoryProvider);
+    final ready = await tasks.listItemsReadyToResolve(widget.boardId);
+    if (!mounted || !ready.contains(parent.id)) return;
+
     final stages = ref.read(stagesProvider(widget.boardId)).value ?? const [];
-    final doneStage = findDoneStageName(stages);
-    final isDone =
-        targetStatus.trim().toLowerCase() == doneStage.trim().toLowerCase() ||
-        targetStatus.trim().toLowerCase() == 'done' ||
-        targetStatus.trim().toLowerCase().contains('done');
-    if (!isDone) return;
-
-    if (droppedTask.isTask && droppedTask.parentTaskId != null) {
-      final parentStory =
-          boardTasks.where((t) => t.id == droppedTask.parentTaskId).firstOrNull;
-      if (parentStory != null &&
-          parentStory.status.trim().toLowerCase() !=
-              doneStage.trim().toLowerCase() &&
-          parentStory.status.trim().toLowerCase() != 'done' &&
-          willTaskCompletionFinishStory(
-            completedTask: droppedTask,
-            parentStory: parentStory,
-            allBoardTasks: boardTasks,
-          )) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(
-                  Icons.check_circle_outline_rounded,
-                  color: Colors.white,
-                  size: 18,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'All tasks for Story "${parentStory.title}" completed! Mark as $doneStage?',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
+    final doneName = doneStageOf(stages)?.name ?? 'done';
+    final children = parent.isStory ? 'tasks for Story' : 'stories for Epic';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(
+              parent.isStory
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.verified_rounded,
+              color: Colors.white,
+              size: 18,
             ),
-            action: SnackBarAction(
-              label: 'Mark Done',
-              onPressed: () async {
-                await ref
-                    .read(taskRepositoryProvider)
-                    .updateTask(taskId: parentStory.id, status: doneStage);
-                invalidateBoardTaskSideEffects(ref, widget.boardId);
-
-                if (mounted && parentStory.parentTaskId != null) {
-                  final updatedBoardTasks =
-                      ref.read(boardTasksProvider(widget.boardId)).value ??
-                      const [];
-                  final parentEpic =
-                      updatedBoardTasks
-                          .where((t) => t.id == parentStory.parentTaskId)
-                          .firstOrNull;
-                  if (parentEpic != null &&
-                      parentEpic.status.trim().toLowerCase() !=
-                          doneStage.trim().toLowerCase() &&
-                      parentEpic.status.trim().toLowerCase() != 'done' &&
-                      willStoryCompletionFinishEpic(
-                        completedStory: parentStory,
-                        parentEpic: parentEpic,
-                        allBoardTasks: updatedBoardTasks,
-                      )) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Row(
-                          children: [
-                            const Icon(
-                              Icons.verified_rounded,
-                              color: Colors.white,
-                              size: 18,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'All stories for Epic "${parentEpic.title}" completed! Mark as $doneStage?',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        action: SnackBarAction(
-                          label: 'Resolve Epic',
-                          onPressed: () async {
-                            await ref
-                                .read(taskRepositoryProvider)
-                                .updateTask(
-                                  taskId: parentEpic.id,
-                                  status: doneStage,
-                                );
-                            invalidateBoardTaskSideEffects(ref, widget.boardId);
-                          },
-                        ),
-                        behavior: SnackBarBehavior.floating,
-                        duration: const Duration(seconds: 5),
-                      ),
-                    );
-                  }
-                }
-              },
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'All $children "${parent.title}" completed! '
+                'Mark as $doneName?',
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 5),
-          ),
-        );
-        return;
-      }
-    }
-
-    if (droppedTask.isStory && droppedTask.parentTaskId != null) {
-      final parentEpic =
-          boardTasks.where((t) => t.id == droppedTask.parentTaskId).firstOrNull;
-      if (parentEpic != null &&
-          parentEpic.status.trim().toLowerCase() !=
-              doneStage.trim().toLowerCase() &&
-          parentEpic.status.trim().toLowerCase() != 'done' &&
-          willStoryCompletionFinishEpic(
-            completedStory: droppedTask,
-            parentEpic: parentEpic,
-            allBoardTasks: boardTasks,
-          )) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(
-                  Icons.verified_rounded,
-                  color: Colors.white,
-                  size: 18,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'All stories for Epic "${parentEpic.title}" completed! Mark as $doneStage?',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-            action: SnackBarAction(
-              label: 'Resolve Epic',
-              onPressed: () async {
-                await ref
-                    .read(taskRepositoryProvider)
-                    .updateTask(taskId: parentEpic.id, status: doneStage);
-                invalidateBoardTaskSideEffects(ref, widget.boardId);
-              },
-            ),
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 5),
-          ),
-        );
-      }
-    }
+          ],
+        ),
+        action: SnackBarAction(
+          label: parent.isStory ? 'Mark Done' : 'Resolve Epic',
+          onPressed: () async {
+            await tasks.resolveItem(parent.id);
+            invalidateBoardTaskSideEffects(ref, widget.boardId);
+            if (mounted) {
+              await _offerToResolveParent(item: parent, boardTasks: boardTasks);
+            }
+          },
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 5),
+      ),
+    );
   }
 
   @override
@@ -245,10 +140,9 @@ class _KanbanColumnState extends ConsumerState<KanbanColumn> {
                 .moveTask(taskId: droppedTask.id, stageId: stage.id);
             invalidateBoardTaskSideEffects(ref, boardId);
 
-            if (mounted) {
-              _checkAutoCompletionAfterDrop(
-                droppedTask: droppedTask,
-                targetStatus: stage.name,
+            if (mounted && stage.isDone) {
+              await _offerToResolveParent(
+                item: droppedTask,
                 boardTasks: allBoardTasks,
               );
             }

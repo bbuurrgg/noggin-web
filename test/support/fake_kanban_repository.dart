@@ -23,6 +23,7 @@ KanbanTask buildTestTask({
   String title = 'Write release notes',
   String? description,
   String status = 'To Do',
+  String? stageId,
   String itemType = KanbanItemType.task,
   String priority = TaskPriority.medium,
   String? parentTaskId,
@@ -35,6 +36,7 @@ KanbanTask buildTestTask({
     title: title,
     description: description,
     status: status,
+    stageId: stageId,
     priority: priority,
     sortOrder: 0,
     createdAt: testNow,
@@ -49,7 +51,13 @@ KanbanTask buildTestTask({
 List<KanbanStage> buildTestStages({String boardId = 'board-1'}) => [
   KanbanStage(id: 's1', boardId: boardId, name: 'To Do', sortOrder: 0),
   KanbanStage(id: 's2', boardId: boardId, name: 'Doing', sortOrder: 1),
-  KanbanStage(id: 's3', boardId: boardId, name: 'Done', sortOrder: 2),
+  KanbanStage(
+    id: 's3',
+    boardId: boardId,
+    name: 'Done',
+    sortOrder: 2,
+    isDone: true,
+  ),
 ];
 
 /// One in-memory stand-in for every kanban repository, for widget tests.
@@ -72,6 +80,7 @@ class FakeKanbanRepository
     List<KanbanStage>? stages,
     this.members = const [],
     this.comments = const [],
+    this.readyToResolve = const {},
   }) : stages = stages ?? buildTestStages();
 
   final List<KanbanBoard> boards;
@@ -79,7 +88,19 @@ class FakeKanbanRepository
   final List<KanbanStage> stages;
   final List<KanbanBoardMember> members;
   final List<KanbanTaskComment> comments;
+
+  /// What [listItemsReadyToResolve] returns, as the database would decide.
+  final Set<String> readyToResolve;
   final List<String> calls = [];
+
+  @override
+  Future<Set<String>> listItemsReadyToResolve(String boardId) async =>
+      readyToResolve;
+
+  @override
+  Future<void> resolveItem(String taskId) async {
+    calls.add('resolve:$taskId');
+  }
 
   @override
   Stream<List<KanbanBoard>> watchBoards() => Stream.value(boards);
@@ -137,7 +158,7 @@ class FakeKanbanRepository
     String? itemType,
     String? title,
     String? description,
-    String? status,
+    String? stageName,
     String? priority,
     String? assigneeId,
     String? parentTaskId,

@@ -93,7 +93,7 @@ class AiTaskCommandExecutor {
           boardId: command.boardId,
           title: title,
           description: command.description,
-          status: status,
+          stageName: status,
         );
         return AiTaskCommandResult(
           success: true,
@@ -119,7 +119,7 @@ class AiTaskCommandExecutor {
             boardId: command.boardId,
             title: title,
             description: command.description,
-            status: status,
+            stageName: status,
           );
         }
         return AiTaskCommandResult(
@@ -141,7 +141,7 @@ class AiTaskCommandExecutor {
           );
         }
         // The AI names the stage; the database resolves the name.
-        await _tasks.updateTask(taskId: command.taskId, status: status);
+        await _tasks.updateTask(taskId: command.taskId, stageName: status);
         return AiTaskCommandResult(
           success: true,
           message: command.message ?? 'Moved task to $status.',
@@ -163,7 +163,7 @@ class AiTaskCommandExecutor {
           taskId: command.taskId,
           title: command.title,
           description: command.description,
-          status: command.status,
+          stageName: command.status,
         );
         return AiTaskCommandResult(
           success: true,
